@@ -1,0 +1,34 @@
+# Browsers publish with WHIP, everyone reads with HLS (Nostr clients) or WHEP.
+# Every other protocol and the control API stay off.
+
+logLevel: info
+
+authMethod: http
+authHTTPAddress: http://auth:8080/auth
+
+api: false
+metrics: false
+pprof: false
+playback: false
+rtsp: false
+rtmp: false
+srt: false
+moq: false
+
+hls: true
+hlsAddress: :8888
+hlsAllowOrigins: ["*"]
+hlsAlwaysRemux: true
+hlsVariant: lowLatency
+
+webrtc: true
+webrtcAddress: :8889
+webrtcAllowOrigins: ["*"]
+webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: :8189
+# Inside Docker the interface IPs are private: announce MTX_WEBRTCADDITIONALHOSTS instead.
+webrtcIPsFromInterfaces: false
+webrtcAdditionalHosts: []
+
+paths:
+  "~^live/[0-9a-f]{64}/[A-Za-z0-9_-]{1,64}$": {}

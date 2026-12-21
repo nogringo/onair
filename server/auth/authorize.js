@@ -1,0 +1,37 @@
+import { verifyEvent } from 'nostr-tools/pure'
+
+const STREAM_PATH = /^live\/([0-9a-f]{64})\/[A-Za-z0-9_-]{1,64}$/
+const MAX_CLOCK_SKEW = 60
+
+// Request body of MediaMTX's authMethod: http, see docs/2-features/05-authentication.md in its repo.
+export function authorize(request, now = Math.floor(Date.now() / 1000)) {
+  if (request.action === 'read') return true
+  if (request.action !== 'publish' || request.protocol !== 'webrtc') return false
+
+  const owner = STREAM_PATH.exec(request.path ?? '')?.[1]
+  if (!owner) return false
+
+  const event = decodeToken(request.token)
+  if (!event || !verifyEvent(event)) return false
+  if (event.kind !== 27235 || event.pubkey !== owner) return false
+  if (Math.abs(now - event.created_at) > MAX_CLOCK_SKEW) return false
+
+  const tag = (name) => event.tags.find((t) => t[0] === name)?.[1]
+  if (tag('method')?.toUpperCase() !== 'POST') return false
+  try {
+    return new URL(tag('u')).pathname === `/${request.path}/whip`
+  } catch {
+    return false
+  }
+}
+
+function decodeToken(token) {
+  if (!token) return null
+  try {
+    const json = Buffer.from(token.replace(/^Nostr\s+/i, ''), 'base64').toString('utf8')
+    const event = JSON.parse(json)
+    return Array.isArray(event?.tags) ? event : null
+  } catch {
+    return null
+  }
+}
