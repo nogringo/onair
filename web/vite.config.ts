@@ -1,0 +1,14 @@
+import { defineConfig } from 'vite'
+
+const mediamtx = process.env.MEDIAMTX_HOST ?? '127.0.0.1'
+
+export default defineConfig({
+  // hls.js is loaded lazily, only by the viewer page.
+  build: { chunkSizeWarningLimit: 600 },
+  server: {
+    proxy: {
+      '^/live/.+/(whip|whep)(/.*)?$': { target: `http://${mediamtx}:8889` },
+      '/live/': { target: `http://${mediamtx}:8888` },
+    },
+  },
+})

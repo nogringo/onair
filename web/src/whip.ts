@@ -1,0 +1,115 @@
+export type WhipFailure = 'refused' | 'unreachable' | 'no-h264' | 'no-connection'
+
+export class WhipError extends Error {
+  constructor(readonly reason: WhipFailure) {
+    super(reason)
+  }
+}
+
+const VIDEO_BITRATE = 2_500_000
+
+export class WhipPublisher {
+  private readonly pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle' })
+  private resource?: string
+
+  constructor(private readonly endpoint: string) {}
+
+  async publish(stream: MediaStream, token: string): Promise<void> {
+    for (const track of stream.getTracks()) {
+      const transceiver = this.pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] })
+      // MediaMTX copies the video into HLS as is, and HLS has no VP8.
+      if (track.kind === 'video') preferH264(transceiver)
+    }
+
+    await this.pc.setLocalDescription(await this.pc.createOffer())
+    await iceGathered(this.pc, 2000)
+
+    let response: Response
+    try {
+      response = await fetch(this.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/sdp', Authorization: `Bearer ${token}` },
+        body: this.pc.localDescription!.sdp,
+      })
+    } catch {
+      throw new WhipError('unreachable')
+    }
+    if (response.status === 401 || response.status === 403) throw new WhipError('refused')
+    if (!response.ok) throw new WhipError('unreachable')
+
+    const location = response.headers.get('Location')
+    if (location) this.resource = new URL(location, this.endpoint).href
+    await this.pc.setRemoteDescription({ type: 'answer', sdp: await response.text() })
+    await connected(this.pc, 15000)
+    await this.capVideoBitrate()
+  }
+
+  onConnectionLost(listener: () => void) {
+    this.pc.addEventListener('connectionstatechange', () => {
+      if (this.pc.connectionState === 'failed') listener()
+    })
+  }
+
+  stop(keepalive = false) {
+    this.pc.close()
+    if (this.resource) fetch(this.resource, { method: 'DELETE', keepalive }).catch(() => {})
+    this.resource = undefined
+  }
+
+  private async capVideoBitrate() {
+    const sender = this.pc.getSenders().find((s) => s.track?.kind === 'video')
+    if (!sender) return
+    const parameters = sender.getParameters()
+    if (!parameters.encodings?.length) return
+    parameters.encodings[0].maxBitrate = VIDEO_BITRATE
+    // A resolution change midway forces HLS players to reinitialize: lower the frame rate instead.
+    parameters.degradationPreference = 'maintain-resolution'
+    await sender.setParameters(parameters).catch(() => {})
+  }
+}
+
+function preferH264(transceiver: RTCRtpTransceiver) {
+  const codecs = RTCRtpSender.getCapabilities('video')?.codecs ?? []
+  const h264 = codecs.filter((c) => c.mimeType.toLowerCase() === 'video/h264')
+  if (!h264.length) throw new WhipError('no-h264')
+  const score = (c: RTCRtpCodec) =>
+    (c.sdpFmtpLine?.includes('packetization-mode=1') ? 2 : 0) + (c.sdpFmtpLine?.includes('42e01f') ? 1 : 0)
+  h264.sort((a, b) => score(b) - score(a))
+  const repair = codecs.filter((c) => /\/(rtx|red|ulpfec)$/i.test(c.mimeType))
+  transceiver.setCodecPreferences([...h264, ...repair])
+}
+
+function iceGathered(pc: RTCPeerConnection, timeoutMs: number): Promise<void> {
+  if (pc.iceGatheringState === 'complete') return Promise.resolve()
+  return new Promise((resolve) => {
+    const done = () => {
+      pc.removeEventListener('icegatheringstatechange', check)
+      resolve()
+    }
+    const check = () => pc.iceGatheringState === 'complete' && done()
+    pc.addEventListener('icegatheringstatechange', check)
+    setTimeout(done, timeoutMs)
+  })
+}
+
+function connected(pc: RTCPeerConnection, timeoutMs: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => fail(), timeoutMs)
+    const fail = () => {
+      cleanup()
+      reject(new WhipError('no-connection'))
+    }
+    const check = () => {
+      if (pc.connectionState === 'connected') {
+        cleanup()
+        resolve()
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') fail()
+    }
+    const cleanup = () => {
+      clearTimeout(timer)
+      pc.removeEventListener('connectionstatechange', check)
+    }
+    pc.addEventListener('connectionstatechange', check)
+    check()
+  })
+}
