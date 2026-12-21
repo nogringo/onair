@@ -1,0 +1,72 @@
+# On Air
+
+Go live on Nostr from a browser, in one click.
+
+The page shows a single lamp. Pressing it asks for the camera (or a screen), sends the stream to a MediaMTX server over WebRTC, and publishes a [NIP-53](https://github.com/nostr-protocol/nips/blob/master/53.md) live event (kind 30311) that points to the HLS version of the stream. The live then shows up in the Nostr clients that list live streams, such as zap.stream or Amethyst, and on the site itself at `/#naddr1...`, with its chat (kind 1311).
+
+## How it works
+
+```
+browser --WHIP + NIP-98 token--> Caddy --> MediaMTX --HLS--> viewers (this site, zap.stream, Amethyst...)
+   |                                          |
+   |                                          +--> auth service: checks the token
+   +--kind 30311, kind 1311--> relays
+```
+
+- Identity: by default, an anonymous key generated in the browser and kept in `localStorage`. With a NIP-07 extension, the person streams as themselves, and the live event also goes to the write relays of their NIP-65 list.
+- Each live gets the path `live/<pubkey>/<d>`. The browser signs a NIP-98 event (kind 27235) for the WHIP URL and sends it as `Authorization: Bearer <base64>`. MediaMTX asks the auth service, which accepts a publish only if the token is valid, less than 60 seconds old, made for that exact URL, and signed by the pubkey in the path. Anyone can read.
+- Video leaves the browser as H.264 (forced in the SDP offer, since HLS has no VP8) and audio as Opus. MediaMTX remuxes them, without transcoding, into Low-Latency HLS: viewers are about one second behind.
+- The kind 30311 event is published once the HLS playlist answers, then again every 10 minutes (NIP-53 lets clients treat a live with no update for an hour as ended), on each title change, and with `status` `ended` when the live stops. Closing the tab sends the ended event on a best effort basis.
+
+## Layout
+
+- `web/`: the site. Vite and TypeScript, with nostr-tools and hls.js, no framework.
+- `server/`: a Docker Compose setup with MediaMTX, the auth service (`server/auth`) and Caddy, which serves the site and the streams on one domain over HTTPS.
+
+## Run it locally
+
+You need Node 24 and the [MediaMTX binary](https://github.com/bluenviron/mediamtx/releases).
+
+```sh
+# Auth service, on port 8080
+cd server/auth && npm install && npm start
+
+# MediaMTX, using the local auth service and the machine's own IPs
+MTX_AUTHHTTPADDRESS=http://127.0.0.1:8080/auth MTX_WEBRTCIPSFROMINTERFACES=yes mediamtx server/mediamtx.yml
+
+# The site, on port 5173 (Vite proxies /live to MediaMTX)
+cd web && npm install && npm run dev
+```
+
+Without `VITE_RELAYS`, a local live is announced on the public relays with a `localhost` stream URL that nobody else can open. Set `VITE_RELAYS` to a local relay to keep tests to yourself.
+
+The auth service has unit tests: `cd server/auth && npm test`.
+
+## Deploy
+
+On a machine with Docker, a domain that points at it, and ports 80, 443 and 8189 (UDP and TCP) open:
+
+```sh
+cd web && npm ci && npm run build
+cd ../server && cp .env.example .env   # then set DOMAIN and PUBLIC_IP
+docker compose up -d
+```
+
+Caddy serves `web/dist` and sends `/live/...` to MediaMTX: WHIP and WHEP to port 8889, HLS to port 8888. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's URL.
+
+## Configuration
+
+| File | Variable | Default |
+| --- | --- | --- |
+| `web/.env` | `VITE_MEDIA_URL` | the site's own origin |
+| `web/.env` | `VITE_RELAYS` | `wss://relay.primal.net`, `wss://relay.damus.io`, `wss://relay.ditto.pub`, `wss://relay.snort.social` |
+| `server/.env` | `DOMAIN` | required |
+| `server/.env` | `PUBLIC_IP` | required, announced to browsers for WebRTC |
+
+## Limits
+
+- The server is open: anyone with a Nostr key can stream through it, on your bandwidth. To restrict who can publish, add a check (an allowlist of pubkeys, for example) in `server/auth/authorize.js`.
+- Nothing is recorded: MediaMTX only relays the stream.
+- Audio stays Opus in the HLS output, since MediaMTX does not transcode. A player that cannot decode Opus in fMP4 would need a transcoded rendition.
+- The viewer count (`current_participants`) is not published.
+- The streamer must reach the server over WebRTC on port 8189. Viewers only need HTTPS.
