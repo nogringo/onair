@@ -24,6 +24,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
         <div class="lamp lamp--small is-on" aria-hidden="true">${LAMP_FACE}</div>
         <label class="visually-hidden" for="live-title">${t.liveTitleLabel}</label>
         <input id="live-title" class="bar-title" maxlength="120" autocomplete="off">
+        <span class="bar-viewers" hidden></span>
         <span class="bar-clock" aria-label="${t.liveDuration}">00:00:00</span>
       </header>
       <div class="stage">
@@ -57,6 +58,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   const status = $(root, '.stage-status')
   const titleInput = $<HTMLInputElement>(root, '#live-title')
   const clock = $(root, '.bar-clock')
+  const viewersLabel = $(root, '.bar-viewers')
   const lamp = $(root, '.lamp')
   const share = $(root, '.share')
   const shareInput = $<HTMLInputElement>(root, '#share-link')
@@ -137,18 +139,20 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     }
   }
 
-  // The event changes only with the number, so that a quiet live costs no extra signature.
   const countViewers = async () => {
-    let participants: unknown
+    let viewers: unknown
     try {
       const response = await fetch(viewersUrl, { cache: 'no-store' })
       if (!response.ok) return
-      participants = (await response.json()).viewers
+      viewers = (await response.json()).viewers
     } catch {
       return
     }
-    if (ended || !live || !Number.isInteger(participants) || participants === live.participants) return
-    announce({ participants: participants as number }).catch(() => {})
+    if (ended || !live || typeof viewers !== 'number') return
+    viewersLabel.textContent = t.viewerCount(viewers)
+    viewersLabel.hidden = false
+    // The event changes only with the number, so that a quiet live costs no extra signature.
+    if (viewers !== live.participants) announce({ participants: viewers }).catch(() => {})
   }
 
   const setStatus = (text: string) => {
@@ -247,6 +251,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     }
     pickButton.hidden = true
     lamp.classList.remove('is-on')
+    viewersLabel.hidden = true
     clock.textContent = formatClock(duration)
     controls.hidden = true
     setStatus(t.ending)

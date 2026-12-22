@@ -16,7 +16,7 @@ The page shows a single lamp. Pressing it asks for the camera (or a screen), sen
 - Streaming: only keys on the allowlist can go live. The streamer goes live as themselves, and the live event also goes to the write relays of their NIP-65 list. For a key that is not on the list, the lamp stays off and the page says why.
 - Sharing a screen: "Switch window" passes to another window without stopping the live. When the shared window closes, or the browser's sharing stops, the live goes on: viewers see a "Back in a moment" screen until the streamer picks another window or ends the live. Before the live is on air, it stops instead.
 - Zaps: the chat of a live also shows its zaps.
-- Viewers: the live event says how many players are watching, on this site, zap.stream, Amethyst or any other client.
+- Viewers: the live event says how many players are watching, on this site, zap.stream, Amethyst or any other client. The studio shows the same number next to the clock, from a minute after going live.
 - Language: French or English, the first of the two in the browser's language list, English when neither is there. The texts live in `web/src/i18n.ts`.
 
 ## How it works

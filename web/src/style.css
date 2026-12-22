@@ -522,12 +522,14 @@ input.bar-title:focus-visible {
   outline-offset: 2px;
 }
 
+.bar-viewers,
 .bar-clock,
 .bar-host {
   flex: none;
   color: var(--studio-soft);
 }
 
+.bar-viewers,
 .bar-clock {
   font-variant-numeric: tabular-nums;
 }
@@ -812,8 +814,13 @@ input.bar-title:focus-visible {
     font-size: 1.5rem;
   }
 
-  .bar-host {
+  .bar-host,
+  .bar-viewers {
     flex-basis: 100%;
+  }
+
+  .bar-viewers {
+    order: 1;
   }
 }
 
