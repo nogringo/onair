@@ -54,6 +54,27 @@ docker compose up -d
 
 Caddy serves `web/dist` and sends `/live/...` to MediaMTX: WHIP and WHEP to port 8889, HLS to port 8888. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's URL.
 
+### Behind an existing reverse proxy
+
+When another proxy already holds ports 80 and 443, let it handle HTTPS and keep this stack's Caddy on plain HTTP. Set `DOMAIN=:80` in `server/.env`, publish Caddy on a private port with a `server/compose.override.yml` (git ignores it):
+
+```yaml
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:8790:80"
+```
+
+then send the whole domain to that port from the other proxy, for example in Caddy:
+
+```
+onair.example.com {
+	reverse_proxy 127.0.0.1:8790
+}
+```
+
+MediaMTX still needs port 8189 (UDP and TCP) open on the public IP.
+
 ## Configuration
 
 | File | Variable | Default |
