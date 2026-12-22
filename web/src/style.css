@@ -93,6 +93,10 @@ button.lamp:active:not(:disabled) {
 }
 
 button.lamp:disabled {
+  cursor: default;
+}
+
+button.lamp.is-on:disabled {
   cursor: progress;
 }
 
@@ -226,6 +230,11 @@ button.lamp:hover:not(:disabled) .lamp-text {
   line-height: 1.35;
   font-weight: 500;
   text-wrap: balance;
+}
+
+.home-hint a {
+  color: inherit;
+  text-underline-offset: 0.15em;
 }
 
 .home-notice {

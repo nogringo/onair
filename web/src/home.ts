@@ -1,3 +1,4 @@
+import { ALLOWLIST_PAGE, MEDIA_URL } from './config'
 import { t } from './i18n'
 import { displayName, onProfiles } from './nostr'
 import { extensionAvailable, signer, useExtensionSigner, useLocalSigner } from './signer'
@@ -47,7 +48,23 @@ export function mountHome(root: HTMLElement): () => void {
     }
     showNotice(notice)
 
+    let access = mayStream(signer().pubkey)
+    let capturing = false
+    const showAccess = async () => {
+      const check = access
+      const allowed = await check
+      if (check !== access || capturing) return
+      lamp.disabled = allowed === false
+      hint.replaceChildren(...(allowed === false ? notListed() : [t.homeHint]))
+    }
+    void showAccess()
+
     let identityRender = 0
+    const changeSigner = () => {
+      access = mayStream(signer().pubkey)
+      void showAccess()
+      void renderIdentity()
+    }
     const renderIdentity = async () => {
       const render = ++identityRender
       const me = signer()
@@ -56,14 +73,14 @@ export function mountHome(root: HTMLElement): () => void {
       action.type = 'button'
       action.className = 'link'
       if (me.viaExtension) {
-        text.textContent = t.streamingAs(displayName(me.pubkey))
+        text.textContent = t.identityOf(displayName(me.pubkey))
         action.textContent = t.useAnonymous
         action.addEventListener('click', () => {
           useLocalSigner()
-          void renderIdentity()
+          changeSigner()
         })
       } else {
-        text.textContent = t.streamingAnonymously
+        text.textContent = t.anonymousIdentity
         action.textContent = t.useExtension
         action.addEventListener('click', async () => {
           try {
@@ -72,7 +89,7 @@ export function mountHome(root: HTMLElement): () => void {
           } catch {
             showNotice(t.extensionNoKey)
           }
-          void renderIdentity()
+          changeSigner()
         })
       }
       identity.replaceChildren(text)
@@ -82,20 +99,25 @@ export function mountHome(root: HTMLElement): () => void {
     const stopProfiles = onProfiles(() => void renderIdentity())
 
     lamp.addEventListener('click', async () => {
+      lamp.disabled = capturing = true
+      if ((await access) === false) {
+        capturing = false
+        void showAccess()
+        return
+      }
       const source = new FormData(form).get('source') as StudioOptions['source']
       const title = titleInput.value.trim()
       localStorage.setItem(LAST_TITLE, title)
       showNotice()
-      lamp.disabled = true
       lamp.classList.add('is-on')
       hint.textContent = source === 'camera' ? t.allowCamera : t.pickScreen
 
       const result = await capture(source)
       if (typeof result === 'string' || !result) {
-        lamp.disabled = false
+        capturing = false
         lamp.classList.remove('is-on')
-        hint.textContent = t.homeHint
         showNotice(result || undefined)
+        void showAccess()
         return
       }
 
@@ -109,6 +131,26 @@ export function mountHome(root: HTMLElement): () => void {
   }
 
   return () => unmountView()
+}
+
+// Undefined when the server cannot tell: it checks the key again when the live starts.
+async function mayStream(pubkey: string): Promise<boolean | undefined> {
+  try {
+    const response = await fetch(`${MEDIA_URL}/allowed/${pubkey}`, { cache: 'no-store' })
+    return response.ok ? Boolean((await response.json()).allowed) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function notListed(): (string | Node)[] {
+  const link = document.createElement('a')
+  link.href = ALLOWLIST_PAGE
+  link.target = '_blank'
+  link.rel = 'noopener'
+  link.textContent = 'nostr-allowlist'
+  const [before, after] = (signer().viaExtension ? t.keyNotListed : t.anonymousNotListed).split('{list}')
+  return [before, link, after]
 }
 
 // Returns the stream, an error to show, or nothing when the person cancelled.

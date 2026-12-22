@@ -9,6 +9,7 @@ export default defineConfig({
     proxy: {
       '^/live/.+/(whip|whep)(/.*)?$': { target: `http://${mediamtx}:8889` },
       '/live/': { target: `http://${mediamtx}:8888` },
+      '/allowed/': { target: 'http://127.0.0.1:8080' },
     },
   },
 })
