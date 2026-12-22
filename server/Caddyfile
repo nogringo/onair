@@ -17,7 +17,8 @@
 		reverse_proxy mediamtx:8888
 	}
 
-	handle /allowed/* {
+	@auth path /allowed/* /thumbs/*
+	handle @auth {
 		reverse_proxy auth:8080
 	}
 

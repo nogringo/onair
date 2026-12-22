@@ -55,7 +55,7 @@ cd server && cp .env.example .env   # then set DOMAIN and PUBLIC_IP
 docker compose up -d --build
 ```
 
-Caddy serves the site, built into its image, and sends `/live/...` to MediaMTX (WHIP to port 8889, HLS to port 8888) and `/allowed/...` to the auth service. The site keeps keys in `localStorage`, so Caddy also sends a `Content-Security-Policy` that lets it run only its own scripts. After an update of the code, `docker compose up -d --build` builds the site and the auth service again. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's URL.
+Caddy serves the site, built into its image, and sends `/live/...` to MediaMTX (WHIP to port 8889, HLS to port 8888), `/allowed/...` and `/thumbs/...` to the auth service. The site keeps keys in `localStorage`, so Caddy also sends a `Content-Security-Policy` that lets it run only its own scripts. After an update of the code, `docker compose up -d --build` builds the site and the auth service again. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's URL.
 
 ### Behind an existing reverse proxy
 

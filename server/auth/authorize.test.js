@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
-import { authorize } from './authorize.js'
+import { authorize, validToken } from './authorize.js'
 
 const sk = generateSecretKey()
 const pubkey = getPublicKey(sk)
@@ -75,4 +75,12 @@ test('refuses paths outside live/<pubkey>/<id>', () => {
 test('refuses other protocols and actions', () => {
   assert.equal(authorize(publish({ protocol: 'rtmp' }), everyone), false)
   assert.equal(authorize({ action: 'api' }, everyone), false)
+})
+
+test('checks the method and path of a token for another request', () => {
+  const url = `https://media.example/thumbs/${path}.jpg`
+  const expected = { pubkey, method: 'PUT', path: `/thumbs/${path}.jpg` }
+  assert.equal(validToken('Nostr ' + token({ url, method: 'PUT' }), expected), true)
+  assert.equal(validToken(token({ url }), expected), false)
+  assert.equal(validToken(token({ method: 'PUT' }), expected), false)
 })

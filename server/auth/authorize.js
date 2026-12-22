@@ -1,26 +1,30 @@
 import { verifyEvent } from 'nostr-tools/pure'
 
-const STREAM_PATH = /^live\/([0-9a-f]{64})\/[A-Za-z0-9_-]{1,64}$/
+export const STREAM_PATH = /^live\/([0-9a-f]{64})\/[A-Za-z0-9_-]{1,64}$/
 const MAX_CLOCK_SKEW = 60
 
 // Request body of MediaMTX's authMethod: http, see docs/2-features/05-authentication.md in its repo.
 // Viewers read over HLS only: nothing links to WHEP, and each WHEP viewer would cost a WebRTC session.
-export function authorize(request, allowed, now = Math.floor(Date.now() / 1000)) {
+export function authorize(request, allowed, now) {
   if (request.action === 'read') return request.protocol === 'hls'
   if (request.action !== 'publish' || request.protocol !== 'webrtc') return false
 
   const owner = STREAM_PATH.exec(request.path ?? '')?.[1]
   if (!owner || !allowed(owner)) return false
+  return validToken(request.token, { pubkey: owner, method: 'POST', path: `/${request.path}/whip` }, now)
+}
 
-  const event = decodeToken(request.token)
+// NIP-98: a kind 27235 event signed by `pubkey`, made for this method and URL path less than a minute ago.
+export function validToken(token, { pubkey, method, path }, now = Math.floor(Date.now() / 1000)) {
+  const event = decodeToken(token)
   if (!event || !verifyEvent(event)) return false
-  if (event.kind !== 27235 || event.pubkey !== owner) return false
+  if (event.kind !== 27235 || event.pubkey !== pubkey) return false
   if (Math.abs(now - event.created_at) > MAX_CLOCK_SKEW) return false
 
   const tag = (name) => event.tags.find((t) => t[0] === name)?.[1]
-  if (tag('method')?.toUpperCase() !== 'POST') return false
+  if (tag('method')?.toUpperCase() !== method) return false
   try {
-    return new URL(tag('u')).pathname === `/${request.path}/whip`
+    return new URL(tag('u')).pathname === path
   } catch {
     return false
   }
