@@ -3,7 +3,7 @@ import type { Event } from 'nostr-tools/pure'
 import { mountChat } from './chat'
 import { t } from './i18n'
 import { RELAYS } from './config'
-import { LIVE_KIND, addressOf, displayName, isNewer, onProfiles, parseLive, pool, unique, type Live } from './nostr'
+import { LIVE_KIND, addressOf, displayName, hostOf, isNewer, onProfiles, parseLive, pool, unique, type Live } from './nostr'
 import { playHls } from './player'
 import { $, LAMP_FACE, setRoom } from './ui'
 
@@ -45,7 +45,7 @@ export function mountWatch(root: HTMLElement, naddr: string): () => void {
     </section>`
 
   const title = $(root, '.bar-title')
-  const host = $(root, '.bar-host')
+  const byline = $(root, '.bar-host')
   const lamp = $(root, '.lamp')
   const video = $<HTMLVideoElement>(root, '.stage-video')
   const overlay = $(root, '.stage-overlay')
@@ -65,15 +65,17 @@ export function mountWatch(root: HTMLElement, naddr: string): () => void {
     status.textContent = text ?? ''
   }
 
-  const showHost = () => (host.textContent = t.byHost(displayName(pointer.pubkey)))
-  showHost()
+  let host: string | undefined
+  const showHost = () => {
+    if (host) byline.textContent = t.byHost(displayName(host))
+  }
   const stopProfiles = onProfiles(showHost)
 
   const startChat = (live?: Live) => {
     unmountChat ??= mountChat(chat, {
       address,
       relays: unique(live?.relays.slice(0, 4) ?? [], relays),
-      host: pointer.pubkey,
+      host: host ?? pointer.pubkey,
       emptyText: t.nobodyWrote,
       identity: true,
     })
@@ -122,6 +124,8 @@ export function mountWatch(root: HTMLElement, naddr: string): () => void {
       onevent: (event) => {
         if (latest && !isNewer(event, latest)) return
         latest = event
+        host = hostOf(event)
+        showHost()
         apply(parseLive(event))
       },
     },
@@ -129,6 +133,8 @@ export function mountWatch(root: HTMLElement, naddr: string): () => void {
 
   const notFound = window.setTimeout(() => {
     if (latest) return
+    host = pointer.pubkey
+    showHost()
     title.textContent = t.liveNotFound
     setStatus(t.liveNotFoundDetail)
     startChat()

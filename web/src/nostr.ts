@@ -79,6 +79,12 @@ export function parseLive(event: Event): Live {
   }
 }
 
+// NIP-53: a service may sign the live and name the streamer in a p tag with the Host role.
+export function hostOf(event: Event): string {
+  const host = event.tags.find((t) => t[0] === 'p' && t[3]?.toLowerCase() === 'host' && /^[0-9a-f]{64}$/.test(t[1]))
+  return host?.[1] ?? event.pubkey
+}
+
 export const addressOf = (pubkey: string, d: string) => `${LIVE_KIND}:${pubkey}:${d}`
 
 export const naddrOf = (pubkey: string, d: string, relays: string[]) =>

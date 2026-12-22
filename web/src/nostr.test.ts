@@ -1,7 +1,7 @@
 import * as nip19 from 'nostr-tools/nip19'
 import { finalizeEvent, generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
 import { expect, test } from 'vitest'
-import { LIVE_KIND, increasingTimestamps, isNewer, liveTemplate, naddrOf, now, parseLive, type Live } from './nostr'
+import { LIVE_KIND, hostOf, increasingTimestamps, isNewer, liveTemplate, naddrOf, now, parseLive, type Live } from './nostr'
 
 const sk = generateSecretKey()
 const pubkey = getPublicKey(sk)
@@ -25,6 +25,16 @@ test('a live with no update for an hour reads as ended', () => {
   const at = (age: number) => finalizeEvent({ ...liveTemplate(live), created_at: now() - age }, sk)
   expect(parseLive(at(3500)).status).toBe('live')
   expect(parseLive(at(3700)).status).toBe('ended')
+})
+
+test('the host is the p tag with the Host role, or else the author', () => {
+  const streamer = getPublicKey(generateSecretKey())
+  const signedBy = (tags: string[][]) => finalizeEvent({ kind: LIVE_KIND, created_at: now(), tags, content: '' }, sk)
+  expect(hostOf(finalizeEvent(liveTemplate(live), sk))).toBe(pubkey)
+  expect(hostOf(signedBy([['p', streamer, '', 'host']]))).toBe(streamer)
+  expect(hostOf(signedBy([['p', streamer, '', 'Speaker'], ['p', pubkey, '', 'Host']]))).toBe(pubkey)
+  expect(hostOf(signedBy([['p', streamer]]))).toBe(pubkey)
+  expect(hostOf(signedBy([['p', nip19.npubEncode(streamer), '', 'Host']]))).toBe(pubkey)
 })
 
 test('the newest version wins, and the lowest id breaks a tie', () => {
