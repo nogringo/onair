@@ -1,10 +1,13 @@
+import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { Allowlist, DEFAULT_ALLOWLIST } from './allowlist.js'
 import { createHandler } from './app.js'
 import { Latest } from './latest.js'
 import { publish } from './publish.js'
+import { viewerCounter } from './viewers.js'
 
 const port = Number(process.env.PORT ?? 8080)
+const mediamtxApi = process.env.MEDIAMTX_API ?? 'http://127.0.0.1:9997'
 
 const allowlist = new Allowlist(process.env.ALLOWLIST || DEFAULT_ALLOWLIST)
 ;(async function follow() {
@@ -12,5 +15,8 @@ const allowlist = new Allowlist(process.env.ALLOWLIST || DEFAULT_ALLOWLIST)
   setTimeout(follow, allowlist.size ? 10 * 60_000 : 60_000)
 })()
 
-const handler = createHandler({ allowlist, thumbnails: new Latest(), endings: new Latest(), publish })
+const apiPassword = randomBytes(24).toString('base64url')
+const viewers = viewerCounter({ api: mediamtxApi, password: apiPassword })
+
+const handler = createHandler({ allowlist, thumbnails: new Latest(), endings: new Latest(), publish, viewers, apiPassword })
 createServer(handler).listen(port, () => console.log(`onair auth listening on :${port}`))

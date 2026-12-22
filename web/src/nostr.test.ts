@@ -21,6 +21,14 @@ test('a live event reads back as the live it was made from', () => {
   expect(parseLive(event)).toEqual({ ...live, createdAt: event.created_at })
 })
 
+test('a live names its current viewers until it ends', () => {
+  const tag = (state: Omit<Live, 'createdAt'>) => liveTemplate(state).tags.find((t) => t[0] === 'current_participants')
+  expect(tag(live)).toBeUndefined()
+  expect(tag({ ...live, participants: 0 })).toEqual(['current_participants', '0'])
+  expect(tag({ ...live, participants: 12 })).toEqual(['current_participants', '12'])
+  expect(tag({ ...live, participants: 12, status: 'ended' })).toBeUndefined()
+})
+
 test('a live with no update for an hour reads as ended', () => {
   const at = (age: number) => finalizeEvent({ ...liveTemplate(live), created_at: now() - age }, sk)
   expect(parseLive(at(3500)).status).toBe('live')

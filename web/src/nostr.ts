@@ -39,6 +39,7 @@ export interface Live {
   starts?: number
   ends?: number
   status: 'planned' | 'live' | 'ended'
+  participants?: number
   relays: string[]
   createdAt: number
 }
@@ -56,6 +57,9 @@ export function liveTemplate(live: Omit<Live, 'createdAt'>): EventTemplate {
   if (live.image) tags.push(['image', live.image])
   if (live.starts) tags.push(['starts', String(live.starts)])
   if (live.ends) tags.push(['ends', String(live.ends)])
+  if (live.status === 'live' && live.participants !== undefined) {
+    tags.push(['current_participants', String(live.participants)])
+  }
   return { kind: LIVE_KIND, created_at: now(), tags, content: '' }
 }
 

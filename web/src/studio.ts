@@ -2,7 +2,7 @@ import { getToken } from 'nostr-tools/nip98'
 import type { VerifiedEvent } from 'nostr-tools/pure'
 import { mountChat } from './chat'
 import { t } from './i18n'
-import { MEDIA_URL, REFRESH_EVERY_MS, RELAYS } from './config'
+import { COUNT_VIEWERS_EVERY_MS, MEDIA_URL, REFRESH_EVERY_MS, RELAYS } from './config'
 import { addressOf, increasingTimestamps, liveTemplate, naddrOf, now, publish, unique, writeRelays, type Live } from './nostr'
 import { signer } from './signer'
 import { $, LAMP_FACE, copyText, formatClock, setRoom } from './ui'
@@ -78,12 +78,14 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   const playlist = `${MEDIA_URL}/${path}/index.m3u8`
   const thumbnailUrl = `${MEDIA_URL}/thumbs/${path}.jpg`
   const endedUrl = `${MEDIA_URL}/ended/${path}`
+  const viewersUrl = `${MEDIA_URL}/viewers/${path}`
 
   let live: Omit<Live, 'createdAt'> | undefined
   let ended = false
   let unmountChat = () => {}
   let clockTimer: number | undefined
   let refreshTimer: number | undefined
+  let viewersTimer: number | undefined
   let videoOn = true
 
   const signsHere = me.kind === 'anonymous' || me.kind === 'key'
@@ -133,6 +135,20 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     } catch {
       return undefined
     }
+  }
+
+  // The event changes only with the number, so that a quiet live costs no extra signature.
+  const countViewers = async () => {
+    let participants: unknown
+    try {
+      const response = await fetch(viewersUrl, { cache: 'no-store' })
+      if (!response.ok) return
+      participants = (await response.json()).viewers
+    } catch {
+      return
+    }
+    if (ended || !live || !Number.isInteger(participants) || participants === live.participants) return
+    announce({ participants: participants as number }).catch(() => {})
   }
 
   const setStatus = (text: string) => {
@@ -203,6 +219,8 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
       const image = await sendThumbnail()
       if (!ended) announce(image ? { image } : {}).catch(() => {})
     }, REFRESH_EVERY_MS)
+    // Not at once: the page's own check of the playlist holds an HLS session for 30 seconds.
+    viewersTimer = window.setInterval(countViewers, COUNT_VIEWERS_EVERY_MS)
   }
 
   const currentTitle = () => titleInput.value.trim() || t.defaultTitle
@@ -211,6 +229,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     ended = true
     clearInterval(clockTimer)
     clearInterval(refreshTimer)
+    clearInterval(viewersTimer)
     whip.stop()
     stream.getTracks().forEach((t) => t.stop())
     window.removeEventListener('beforeunload', confirmLeave)

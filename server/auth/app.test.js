@@ -11,10 +11,13 @@ const pubkey = getPublicKey(sk)
 const path = `/thumbs/live/${pubkey}/abc123.jpg`
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])
 
-async function start(t, { allowed = [pubkey], published = [] } = {}) {
+const apiPassword = 'api-secret'
+
+async function start(t, { allowed = [pubkey], published = [], viewers = async () => 0 } = {}) {
   const allowlist = { size: allowed.length, has: (key) => allowed.includes(key) }
   const publish = async (event) => published.push(event)
-  const server = createServer(createHandler({ allowlist, thumbnails: new Latest(), endings: new Latest(), publish }))
+  const handler = createHandler({ allowlist, thumbnails: new Latest(), endings: new Latest(), publish, viewers, apiPassword })
+  const server = createServer(handler)
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   t.after(() => server.close())
   t.mock.method(console, 'log', () => {})
@@ -70,6 +73,35 @@ test('answers MediaMTX on /auth', async (t) => {
   assert.equal((await ask({ action: 'read', protocol: 'hls', path: `live/${pubkey}/abc123` })).status, 200)
   assert.equal((await ask({ action: 'read', protocol: 'webrtc', path: `live/${pubkey}/abc123` })).status, 401)
   assert.equal((await fetch(`${base}/auth`)).status, 404)
+})
+
+test('opens MediaMTX API only to the auth service password', async (t) => {
+  const base = await start(t)
+  const ask = (body) => fetch(`${base}/auth`, { method: 'POST', body: JSON.stringify(body) })
+  assert.equal((await ask({ action: 'api', user: 'auth', password: apiPassword })).status, 200)
+  assert.equal((await ask({ action: 'api', user: 'auth', password: 'guess' })).status, 401)
+  assert.equal((await ask({ action: 'api' })).status, 401)
+  assert.equal((await ask({ action: 'metrics', password: apiPassword })).status, 401)
+})
+
+test('says how many people watch a live', async (t) => {
+  const asked = []
+  const counts = { [`live/${pubkey}/abc123`]: 3 }
+  const base = await start(t, { viewers: async (path) => (asked.push(path), counts[path]) })
+  const response = await fetch(`${base}/viewers/live/${pubkey}/abc123`)
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('access-control-allow-origin'), '*')
+  assert.deepEqual(await response.json(), { viewers: 3 })
+  assert.equal((await fetch(`${base}/viewers/live/${pubkey}/other`)).status, 404)
+  assert.deepEqual(asked, [`live/${pubkey}/abc123`, `live/${pubkey}/other`])
+  assert.equal((await fetch(`${base}/viewers/live/${pubkey}/abc123`, { method: 'POST' })).status, 405)
+  assert.equal((await fetch(`${base}/viewers/live/nobody/abc123`)).status, 404)
+})
+
+test('answers 502 when MediaMTX cannot count the viewers', async (t) => {
+  const base = await start(t, { viewers: async () => Promise.reject(new Error('down')) })
+  t.mock.method(console, 'error', () => {})
+  assert.equal((await fetch(`${base}/viewers/live/${pubkey}/abc123`)).status, 502)
 })
 
 const live = `live/${pubkey}/abc123`

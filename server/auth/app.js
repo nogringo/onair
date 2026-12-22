@@ -5,12 +5,14 @@ export const MAX_THUMBNAIL = 256 * 1024
 const ALLOWED_PATH = /^\/allowed\/([0-9a-f]{64})$/
 const THUMBNAIL_PATH = /^\/thumbs\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})\.jpg$/
 const ENDING_PATH = /^\/ended\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})$/
+const VIEWERS_PATH = /^\/viewers\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})$/
 // Called by MediaMTX's runOnUnavailable hook. Caddy does not route it: only the stack's network reaches it.
 const STOPPED_PATH = /^\/stopped\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})$/
 const CORS = { 'Access-Control-Allow-Origin': '*' }
 
-// `allowlist` needs `size` and `has(pubkey)`, and `publish(event)` sends an event to the live's relays.
-export function createHandler({ allowlist, thumbnails, endings, publish }) {
+// `allowlist` needs `size` and `has(pubkey)`, `publish(event)` sends an event to the live's relays,
+// `viewers(path)` counts who watches a live, and MediaMTX's API is open to whoever gives `apiPassword`.
+export function createHandler({ allowlist, thumbnails, endings, publish, viewers, apiPassword }) {
   return async (req, res) => {
     const { pathname } = new URL(req.url ?? '/', 'http://localhost')
 
@@ -29,6 +31,9 @@ export function createHandler({ allowlist, thumbnails, endings, publish }) {
     const ending = ENDING_PATH.exec(pathname)?.[1]
     if (ending) return handleEnding(req, res, ending)
 
+    const watched = VIEWERS_PATH.exec(pathname)?.[1]
+    if (watched) return handleViewers(req, res, watched)
+
     const stopped = STOPPED_PATH.exec(pathname)?.[1]
     if (stopped && req.method === 'POST') {
       const event = endings.get(stopped)
@@ -46,7 +51,10 @@ export function createHandler({ allowlist, thumbnails, endings, publish }) {
 
     const request = (await readJson(req)) ?? {}
 
-    const allowed = authorize(request, (pubkey) => allowlist.has(pubkey))
+    const allowed =
+      request.action === 'api'
+        ? Boolean(apiPassword) && request.password === apiPassword
+        : authorize(request, (pubkey) => allowlist.has(pubkey))
     if (!allowed && request.action === 'publish') {
       console.log(`refused publish on "${request.path}" from ${request.ip}`)
     }
@@ -99,6 +107,21 @@ export function createHandler({ allowlist, thumbnails, endings, publish }) {
     const known = endings.get(path)
     if (!known || known.created_at < event.created_at) endings.put(path, event)
     res.writeHead(204, CORS).end()
+  }
+
+  async function handleViewers(req, res, path) {
+    if (req.method !== 'GET') return res.writeHead(405, { ...CORS, Allow: 'GET' }).end()
+    let count
+    try {
+      count = await viewers(path)
+    } catch (e) {
+      console.error(`could not count the viewers of "${path}": ${e.message}`)
+      return res.writeHead(502, CORS).end()
+    }
+    if (count === undefined) return res.writeHead(404, CORS).end()
+    res
+      .writeHead(200, { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+      .end(JSON.stringify({ viewers: count }))
   }
 }
 

@@ -16,28 +16,31 @@ The page shows a single lamp. Pressing it asks for the camera (or a screen), sen
 - Streaming: only keys on the allowlist can go live. The streamer goes live as themselves, and the live event also goes to the write relays of their NIP-65 list. For a key that is not on the list, the lamp stays off and the page says why.
 - Sharing a screen: "Switch window" passes to another window without stopping the live. When the shared window closes, or the browser's sharing stops, the live goes on: viewers see a "Back in a moment" screen until the streamer picks another window or ends the live. Before the live is on air, it stops instead.
 - Zaps: the chat of a live also shows its zaps.
+- Viewers: the live event says how many players are watching, on this site, zap.stream, Amethyst or any other client.
 - Language: French or English, the first of the two in the browser's language list, English when neither is there. The texts live in `web/src/i18n.ts`.
 
 ## How it works
 
 ```
-streamer's browser --WHIP, /allowed, /thumbs, /ended--> Caddy <--HLS, thumbnails-- viewers
-   |                                                    |  |
-   |                                                    |  +--> MediaMTX
-   |                                                    |          |  asks before each publish,
-   |                                                    |          v  says when a stream stops
-   |                                                    +-----> auth service
-   |                                                               |
-   |                                                               |  kind 30311 ended, for a page that is gone
-   |                                                               v
-   +------------------ kind 30311, kind 1311 ------------------> relays
+streamer's browser --WHIP, /allowed, /thumbs, /ended, /viewers--> Caddy <--HLS, thumbnails-- viewers
+   |                                                              |  |
+   |                                                              |  +--> MediaMTX
+   |                                                              |          |  asks before each publish,
+   |                                                              |          |  says when a stream stops,
+   |                                                              |          v  says how many watch each live
+   |                                                              +-----> auth service
+   |                                                                         |
+   |                                                                         |  kind 30311 ended, for a page that is gone
+   |                                                                         v
+   +----------------------- kind 30311, kind 1311 -----------------------> relays
 ```
 
 - Publishing: each live gets the path `live/<pubkey>/<d>`. The browser signs a NIP-98 event (kind 27235) for the WHIP URL and sends it as `Authorization: Bearer <base64>`. MediaMTX asks the auth service, which accepts a publish only if the token is valid, less than 60 seconds old, made for that exact URL, signed by the pubkey in the path, and that pubkey is on the allowlist. Anyone can read over HLS. Reads over WHEP are refused: nothing links to them, and each would cost the server a WebRTC session.
 - Allowlist: the auth service reads the `pubkeys.txt` of [nostr-allowlist](https://github.com/nogringo/nostr-allowlist), keys reviewed one by one, then reads it again every 10 minutes, and keeps the last list it could read. Until a first read works, it refuses every publish and tries again every minute. The page asks `GET /allowed/<pubkey>` before asking for the camera.
 - Codecs: video leaves the browser as H.264 (forced in the SDP offer, since HLS has no VP8) and audio as Opus. MediaMTX remuxes them, without transcoding, into Low-Latency HLS: viewers are about one second behind. Switching windows swaps the video track on the same WebRTC connection (`replaceTrack`), so the live keeps its path and its event. The waiting screen is a canvas the size of the last frame, at one frame a second, the rate a hidden tab allows its timers.
-- Live event: the kind 30311 event is published once the HLS playlist answers, then again every 10 minutes (NIP-53 lets clients treat a live with no update for an hour as ended), on each title change, and with `status` `ended` when the live stops. Closing the tab sends the ended event on a best effort basis: a local key signs it on the spot, and for an extension or a remote signer, which cannot answer while the tab closes, the page keeps one signed ahead, renewed with each update.
+- Live event: the kind 30311 event is published once the HLS playlist answers, then again every 10 minutes (NIP-53 lets clients treat a live with no update for an hour as ended), on each title change, when its number of viewers changes, and with `status` `ended` when the live stops. Closing the tab sends the ended event on a best effort basis: a local key signs it on the spot, and for an extension or a remote signer, which cannot answer while the tab closes, the page keeps one signed ahead, renewed with each update.
 - Lives whose page is gone: with each update, the page also sends that ended event, signed ahead, to `PUT /ended/live/<pubkey>/<d>`. The auth service keeps the newest one if it ends that very live and comes from its owner. When the stream stops, MediaMTX's `runOnUnavailable` hook tells the auth service, which publishes the event to the relays of its `relays` tag. A live whose tab crashed, or whose phone went to sleep, thus ends about 30 seconds later instead of after NIP-53's hour, with the time of its last update as `ends`.
+- Viewers: MediaMTX gives each HLS player a session of its own, which closes after 30 seconds without a request, whichever client plays the stream. Once a minute, the page asks `GET /viewers/live/<pubkey>/<d>`, and the auth service counts the sessions of that path through MediaMTX's control API. When the number changes, the page publishes the live event again with it in `current_participants`, a tag it leaves out of an ended event. The API is not public: Caddy does not route it, and MediaMTX asks the auth service about each call, which accepts only a password it draws at random when it starts.
 - Zaps: the chat shows a zap receipt (kind 9735) of the live only once checked as NIP-57 asks: signed by the `nostrPubkey` of the host's LNURL server, found from the `lud16` or `lud06` of their profile, and for the amount the zap request asked.
 - Thumbnail: when the live starts and with each 10 minute update, the page sends a 640 pixel wide JPEG frame of its video to `PUT /thumbs/live/<pubkey>/<d>.jpg`, with a NIP-98 token for that URL, and puts its URL in the event's `image` tag, so that lists of lives show it. The auth service keeps the last frame of each live in memory, for a day and 200 lives at most.
 
@@ -57,7 +60,7 @@ cd server/auth && npm install && npm start
 # MediaMTX, using the local auth service and the machine's own IPs
 AUTH_SERVICE=http://127.0.0.1:8080 MTX_AUTHHTTPADDRESS=http://127.0.0.1:8080/auth MTX_WEBRTCIPSFROMINTERFACES=yes mediamtx server/mediamtx.yml
 
-# The site, on port 5173 (Vite proxies /live to MediaMTX, /allowed, /thumbs and /ended to the auth service)
+# The site, on port 5173 (Vite proxies /live to MediaMTX, /allowed, /thumbs, /ended and /viewers to the auth service)
 cd web && npm install && npm run dev
 ```
 
@@ -76,7 +79,7 @@ cd server && cp .env.example .env   # then set DOMAIN and PUBLIC_IP
 docker compose up -d --build
 ```
 
-Caddy serves the site, built into its image, and sends `/live/...` to MediaMTX (WHIP to port 8889, HLS to port 8888), `/allowed/...`, `/thumbs/...` and `/ended/...` to the auth service. The site keeps keys in `localStorage`, so Caddy also sends a `Content-Security-Policy` that lets it run only its own scripts. After an update of the code, `docker compose up -d --build` builds the images again. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's origin, such as `https://media.example.com`. The media server cannot sit under a path: the auth service checks the path of each NIP-98 token from the root, and MediaMTX answers WHIP with a session URL from the root too, so the build stops on a `VITE_MEDIA_URL` that has a path.
+Caddy serves the site, built into its image, and sends `/live/...` to MediaMTX (WHIP to port 8889, HLS to port 8888), `/allowed/...`, `/thumbs/...`, `/ended/...` and `/viewers/...` to the auth service. The site keeps keys in `localStorage`, so Caddy also sends a `Content-Security-Policy` that lets it run only its own scripts. After an update of the code, `docker compose up -d --build` builds the images again. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's origin, such as `https://media.example.com`. The media server cannot sit under a path: the auth service checks the path of each NIP-98 token from the root, and MediaMTX answers WHIP with a session URL from the root too, so the build stops on a `VITE_MEDIA_URL` that has a path.
 
 ### Behind an existing reverse proxy
 
@@ -111,6 +114,7 @@ Trusting `private_ranges` is safe only because Caddy's port is not public: anyon
 | `server/.env` | `TRUSTED_PROXIES` | empty: Caddy trusts no `X-Forwarded-For` (set it behind another proxy) |
 | `server/.env` | `ALLOWLIST` | `https://raw.githubusercontent.com/nogringo/nostr-allowlist/main/pubkeys.txt` (a URL, or a file path when the auth service runs outside Docker) |
 | the auth service's environment, outside Docker | `PORT` | `8080` |
+| the auth service's environment, outside Docker | `MEDIAMTX_API` | `http://127.0.0.1:9997`, MediaMTX's control API |
 | the Vite dev server's environment | `MEDIAMTX_HOST` | `127.0.0.1`, the host where it finds MediaMTX (ports 8888 and 8889) |
 | the Vite dev server's environment | `AUTH_SERVICE` | `http://127.0.0.1:8080`, where it finds the auth service |
 
@@ -125,7 +129,7 @@ With a list of your own, also change `ALLOWLIST_PAGE` in `web/src/config.ts`: it
 - Nothing is recorded: MediaMTX only relays the stream.
 - Thumbnails and ended events live in the auth service's memory, so a restart loses them. A live gets them back with its next update, up to 10 minutes later. If its page disappears before then, nothing ends it, and it stays listed for up to an hour.
 - Audio stays Opus in the HLS output, since MediaMTX does not transcode. A player that cannot decode Opus in fMP4 would need a transcoded rendition.
-- The viewer count (`current_participants`) is not published.
+- The viewer count is a count of players: someone with two tabs counts twice, and a client that fetches the playlist once, to see whether the live is up, counts for about 30 seconds. The event follows it within a minute.
 - The streamer must reach the server over WebRTC on port 8189. Viewers only need HTTPS.
 
 ## License

@@ -1,5 +1,5 @@
 # Browsers publish with WHIP, everyone reads with HLS (the auth service refuses WHEP).
-# Every other protocol and the control API stay off.
+# Every other protocol stays off. The control API serves the auth service only, which counts viewers with it.
 
 logLevel: info
 
@@ -11,7 +11,8 @@ authHTTPAddress: http://auth:8080/auth
 hlsTrustedProxies: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
 webrtcTrustedProxies: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
 
-api: false
+api: true
+apiAddress: :9997
 metrics: false
 pprof: false
 playback: false
