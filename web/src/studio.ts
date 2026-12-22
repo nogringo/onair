@@ -42,7 +42,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
           </div>
           <a class="share-elsewhere" target="_blank" rel="noopener">${t.seeOnZapStream}</a>
         </div>
-        <button type="button" class="button button--end" data-end disabled>${t.endLive}</button>
+        <button type="button" class="button button--end" data-end>${t.cancel}</button>
       </div>
       <aside class="chat" aria-label="${t.chat}"></aside>
     </section>`
@@ -104,11 +104,12 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
       } catch {
         throw new StudioError(t.signRefused)
       }
+      if (ended) return
       await whip.publish(stream, token)
       if (ended) return
 
       setStatus(t.preparingStream)
-      await waitForPlaylist(playlist, 20000)
+      await waitForPlaylist(playlist, 20000, () => ended)
       if (ended) return
 
       setStatus(t.announcing)
@@ -133,7 +134,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
 
   const onAir = (current: NonNullable<typeof live>) => {
     overlay.hidden = true
-    endButton.disabled = false
+    endButton.textContent = t.endLive
     const naddr = naddrOf(current.pubkey, current.d, current.relays)
     shareInput.value = `${location.origin}${location.pathname}#${naddr}`
     $<HTMLAnchorElement>(share, '.share-elsewhere').href = `https://zap.stream/${naddr}`
@@ -258,9 +259,9 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   }
 }
 
-async function waitForPlaylist(url: string, timeoutMs: number) {
+async function waitForPlaylist(url: string, timeoutMs: number, stopped: () => boolean) {
   const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
+  while (Date.now() < deadline && !stopped()) {
     try {
       if ((await fetch(url, { cache: 'no-store' })).ok) return
     } catch {}
