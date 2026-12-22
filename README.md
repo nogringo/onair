@@ -58,7 +58,7 @@ cd server && cp .env.example .env   # then set DOMAIN and PUBLIC_IP
 docker compose up -d --build
 ```
 
-Caddy serves the site, built into its image, and sends `/live/...` to MediaMTX (WHIP to port 8889, HLS to port 8888), `/allowed/...`, `/thumbs/...` and `/ended/...` to the auth service. The site keeps keys in `localStorage`, so Caddy also sends a `Content-Security-Policy` that lets it run only its own scripts. After an update of the code, `docker compose up -d --build` builds the images again. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's URL.
+Caddy serves the site, built into its image, and sends `/live/...` to MediaMTX (WHIP to port 8889, HLS to port 8888), `/allowed/...`, `/thumbs/...` and `/ended/...` to the auth service. The site keeps keys in `localStorage`, so Caddy also sends a `Content-Security-Policy` that lets it run only its own scripts. After an update of the code, `docker compose up -d --build` builds the images again. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's origin, such as `https://media.example.com`. The media server cannot sit under a path: the auth service checks the path of each NIP-98 token from the root, and MediaMTX answers WHIP with a session URL from the root too, so the build stops on a `VITE_MEDIA_URL` that has a path.
 
 ### Behind an existing reverse proxy
 
@@ -85,7 +85,7 @@ Trusting `private_ranges` is safe only because Caddy's port is not public: anyon
 
 | File | Variable | Default |
 | --- | --- | --- |
-| `web/.env` | `VITE_MEDIA_URL` | the site's own origin |
+| `web/.env` | `VITE_MEDIA_URL` | the site's own origin (an origin, with no path) |
 | `web/.env` | `VITE_RELAYS` | `wss://relay.primal.net`, `wss://relay.damus.io`, `wss://relay.ditto.pub`, `wss://relay.snort.social` |
 | `server/.env` | `VITE_RELAYS` | the same, for the site that Caddy's image builds |
 | `server/.env` | `DOMAIN` | required |
