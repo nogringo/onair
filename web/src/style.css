@@ -15,6 +15,7 @@
   --letters-on: #fff4ea;
   --alert: #8f1d14;
   --host: #ff7a6b;
+  --zap: #ffc24b;
 
   --font-sign: 'Big Shoulders Variable', 'Arial Narrow', sans-serif;
   --font-text: 'Schibsted Grotesk Variable', system-ui, sans-serif;
@@ -737,6 +738,18 @@ input.bar-title:focus-visible {
 
 .is-host .chat-author {
   color: var(--host);
+}
+
+.chat-zap {
+  padding: 0.375rem 0.625rem;
+  border-left: 3px solid var(--zap);
+  border-radius: 6px;
+  background: rgb(255 194 75 / 0.08);
+}
+
+.chat-zap-amount {
+  font-weight: 600;
+  color: var(--zap);
 }
 
 .chat-form {

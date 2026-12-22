@@ -98,6 +98,7 @@ const fr = {
   messageNotPublished: "Message non envoyé : aucun relais ne l'a accepté. Réessaie dans un instant.",
   chatAnonymous: 'Tu écris sous une identité anonyme. ',
   chatAs: (name: string) => `Tu écris en tant que ${name}. `,
+  zapped: (sats: string) => `a zappé ${sats} sats`,
 }
 
 const en: typeof fr = {
@@ -199,6 +200,7 @@ const en: typeof fr = {
   messageNotPublished: 'Message not sent: no relay accepted it. Try again in a moment.',
   chatAnonymous: 'You write under an anonymous identity. ',
   chatAs: (name) => `You write as ${name}. `,
+  zapped: (sats) => `zapped ${sats} sats`,
 }
 
 // The first language of the browser's list that the site speaks, English otherwise.
