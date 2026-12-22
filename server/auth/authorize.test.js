@@ -28,8 +28,12 @@ test('refuses a publish by a key that is not on the allowlist', () => {
   assert.equal(authorize(publish(), (key) => key !== pubkey), false)
 })
 
-test('lets anyone read, even with an empty allowlist', () => {
+test('lets anyone read over HLS, even with an empty allowlist', () => {
   assert.equal(authorize({ action: 'read', protocol: 'hls', path }, nobody), true)
+})
+
+test('refuses reads over WebRTC', () => {
+  assert.equal(authorize({ action: 'read', protocol: 'webrtc', path }, everyone), false)
 })
 
 test('accepts the token with the NIP-98 scheme prefix', () => {

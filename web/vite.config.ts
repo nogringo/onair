@@ -7,7 +7,7 @@ export default defineConfig({
   build: { chunkSizeWarningLimit: 600 },
   server: {
     proxy: {
-      '^/live/.+/(whip|whep)(/.*)?$': { target: `http://${mediamtx}:8889` },
+      '^/live/.+/whip(/.*)?$': { target: `http://${mediamtx}:8889` },
       '/live/': { target: `http://${mediamtx}:8888` },
       '/allowed/': { target: 'http://127.0.0.1:8080' },
     },

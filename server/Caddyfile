@@ -7,9 +7,9 @@
 {$DOMAIN} {
 	encode zstd gzip
 
-	# WHIP/WHEP signaling, including the session URLs MediaMTX returns in Location.
-	@webrtc path_regexp ^/live/.+/(whip|whep)(/.*)?$
-	handle @webrtc {
+	# WHIP signaling, including the session URLs MediaMTX returns in Location.
+	@whip path_regexp ^/live/.+/whip(/.*)?$
+	handle @whip {
 		reverse_proxy mediamtx:8889
 	}
 

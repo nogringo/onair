@@ -1,4 +1,4 @@
-# Browsers publish with WHIP, everyone reads with HLS (Nostr clients) or WHEP.
+# Browsers publish with WHIP, everyone reads with HLS (the auth service refuses WHEP).
 # Every other protocol and the control API stay off.
 
 logLevel: info

@@ -4,8 +4,9 @@ const STREAM_PATH = /^live\/([0-9a-f]{64})\/[A-Za-z0-9_-]{1,64}$/
 const MAX_CLOCK_SKEW = 60
 
 // Request body of MediaMTX's authMethod: http, see docs/2-features/05-authentication.md in its repo.
+// Viewers read over HLS only: nothing links to WHEP, and each WHEP viewer would cost a WebRTC session.
 export function authorize(request, allowed, now = Math.floor(Date.now() / 1000)) {
-  if (request.action === 'read') return true
+  if (request.action === 'read') return request.protocol === 'hls'
   if (request.action !== 'publish' || request.protocol !== 'webrtc') return false
 
   const owner = STREAM_PATH.exec(request.path ?? '')?.[1]
