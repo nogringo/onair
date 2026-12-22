@@ -95,12 +95,15 @@ export interface Profile {
 }
 
 const profiles = new Map<string, Profile>()
+// No relay had these profiles, or none answered: when to ask again.
+const askAgainAt = new Map<string, number>()
+const ASK_AGAIN_AFTER_MS = 60_000
 const queued = new Set<string>()
 const listeners = new Set<() => void>()
 let flushTimer: number | undefined
 
 export function profile(pubkey: string): Profile | undefined {
-  if (!profiles.has(pubkey) && !queued.has(pubkey)) {
+  if (!profiles.has(pubkey) && !queued.has(pubkey) && (askAgainAt.get(pubkey) ?? 0) <= Date.now()) {
     queued.add(pubkey)
     flushTimer ??= window.setTimeout(flushProfiles, 250)
   }
@@ -132,9 +135,14 @@ async function flushProfiles() {
   }
   for (const pubkey of authors) {
     queued.delete(pubkey)
+    const event = newest.get(pubkey)
+    if (!event) {
+      askAgainAt.set(pubkey, Date.now() + ASK_AGAIN_AFTER_MS)
+      continue
+    }
     let parsed: Profile = {}
     try {
-      const content = JSON.parse(newest.get(pubkey)?.content ?? '{}')
+      const content = JSON.parse(event.content)
       parsed = { name: content.display_name || content.name, picture: content.picture }
     } catch {}
     profiles.set(pubkey, parsed)
