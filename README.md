@@ -60,7 +60,7 @@ Caddy serves `web/dist`, sends `/live/...` to MediaMTX (WHIP and WHEP to port 88
 
 ### Behind an existing reverse proxy
 
-When another proxy already holds ports 80 and 443, let it handle HTTPS and keep this stack's Caddy on plain HTTP. Set `DOMAIN=:80` in `server/.env`, publish Caddy on a private port with a `server/compose.override.yml` (git ignores it):
+When another proxy already holds ports 80 and 443, let it handle HTTPS and keep this stack's Caddy on plain HTTP. In `server/.env`, set `DOMAIN=:80` and `TRUSTED_PROXIES=private_ranges`, so that the auth service sees the streamer's IP instead of the other proxy's. Then publish Caddy on a private port with a `server/compose.override.yml` (git ignores it):
 
 ```yaml
 services:
@@ -77,7 +77,7 @@ onair.example.com {
 }
 ```
 
-MediaMTX still needs port 8189 (UDP and TCP) open on the public IP.
+Trusting `private_ranges` is safe only because Caddy's port is not public: anyone who can reach it directly can claim any IP in `X-Forwarded-For`. MediaMTX still needs port 8189 (UDP and TCP) open on the public IP.
 
 ## Configuration
 
@@ -87,6 +87,7 @@ MediaMTX still needs port 8189 (UDP and TCP) open on the public IP.
 | `web/.env` | `VITE_RELAYS` | `wss://relay.primal.net`, `wss://relay.damus.io`, `wss://relay.ditto.pub`, `wss://relay.snort.social` |
 | `server/.env` | `DOMAIN` | required |
 | `server/.env` | `PUBLIC_IP` | required, announced to browsers for WebRTC |
+| `server/.env` | `TRUSTED_PROXIES` | empty: Caddy trusts no `X-Forwarded-For` (set it behind another proxy) |
 | `server/.env` | `ALLOWLIST` | `https://raw.githubusercontent.com/nogringo/nostr-allowlist/main/pubkeys.txt` (a URL, or a file path when the auth service runs outside Docker) |
 
 With a list of your own, also change `ALLOWLIST_PAGE` in `web/src/config.ts`: it is the page the site links to when a key is not on the list.

@@ -6,6 +6,11 @@ logLevel: info
 authMethod: http
 authHTTPAddress: http://auth:8080/auth
 
+# Ports 8888 and 8889 are only reachable from the stack's network, so the client IP
+# comes from the X-Forwarded-For that Caddy sets.
+hlsTrustedProxies: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+webrtcTrustedProxies: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+
 api: false
 metrics: false
 pprof: false

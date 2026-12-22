@@ -25,6 +25,7 @@ services:
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in server/.env}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
     ports:
       - "80:80"
       - "443:443"

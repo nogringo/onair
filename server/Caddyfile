@@ -1,3 +1,9 @@
+{
+	servers {
+		trusted_proxies static {$TRUSTED_PROXIES}
+	}
+}
+
 {$DOMAIN} {
 	encode zstd gzip
 
