@@ -14,7 +14,7 @@ browser --WHIP + NIP-98 token--> Caddy --> MediaMTX --HLS--> viewers (this site,
 ```
 
 - Language: French or English, the first of the two in the browser's language list, English when neither is there. The texts live in `web/src/i18n.ts`.
-- Identity: by default, an anonymous key generated in the browser and kept in `localStorage`, which is enough to write in the chat. To stream, the key must be on the allowlist, so in practice the person uses a NIP-07 extension: they stream as themselves, and the live event also goes to the write relays of their NIP-65 list.
+- Identity: by default, an anonymous key generated in the browser and kept in `localStorage`, which is enough to write in the chat. To stream, the key must be on the allowlist, so in practice the person logs in with their own key, in one of three ways: a NIP-07 extension, a NIP-46 remote signer (a `nostrconnect://` QR code or link for their signer app, or a `bunker://` address they paste), or a pasted `nsec`, which stays in `localStorage` like the anonymous key. They stream as themselves, and the live event also goes to the write relays of their NIP-65 list. Viewers can log in the same way from the chat of a live, to write under their own name. The choice survives a reload, and going back to the anonymous identity forgets the `nsec` or the remote signer session.
 - Each live gets the path `live/<pubkey>/<d>`. The browser signs a NIP-98 event (kind 27235) for the WHIP URL and sends it as `Authorization: Bearer <base64>`. MediaMTX asks the auth service, which accepts a publish only if the token is valid, less than 60 seconds old, made for that exact URL, signed by the pubkey in the path, and that pubkey is on the allowlist. Anyone can read.
 - Allowlist: the auth service reads the `pubkeys.txt` of [nostr-allowlist](https://github.com/nogringo/nostr-allowlist), keys reviewed one by one, then reads it again every 10 minutes, and keeps the last list it could read. Until a first read works, it refuses every publish and tries again every minute. Before asking for the camera, the site asks `GET /allowed/<pubkey>` and, for a key that is not on the list, keeps the lamp off and says why.
 - Video leaves the browser as H.264 (forced in the SDP offer, since HLS has no VP8) and audio as Opus. MediaMTX remuxes them, without transcoding, into Low-Latency HLS: viewers are about one second behind.
@@ -22,7 +22,7 @@ browser --WHIP + NIP-98 token--> Caddy --> MediaMTX --HLS--> viewers (this site,
 
 ## Layout
 
-- `web/`: the site. Vite and TypeScript, with nostr-tools and hls.js, no framework.
+- `web/`: the site. Vite and TypeScript, with nostr-tools, hls.js and uqr (for the QR code), no framework.
 - `server/`: a Docker Compose setup with MediaMTX, the auth service (`server/auth`) and Caddy, which serves the site and the streams on one domain over HTTPS.
 
 ## Run it locally
@@ -90,12 +90,12 @@ Trusting `private_ranges` is safe only because Caddy's port is not public: anyon
 | `server/.env` | `TRUSTED_PROXIES` | empty: Caddy trusts no `X-Forwarded-For` (set it behind another proxy) |
 | `server/.env` | `ALLOWLIST` | `https://raw.githubusercontent.com/nogringo/nostr-allowlist/main/pubkeys.txt` (a URL, or a file path when the auth service runs outside Docker) |
 
-With a list of your own, also change `ALLOWLIST_PAGE` in `web/src/config.ts`: it is the page the site links to when a key is not on the list.
+With a list of your own, also change `ALLOWLIST_PAGE` in `web/src/config.ts`: it is the page the site links to when a key is not on the list. The same file holds `CONNECT_RELAYS`, the relays where a signer app answers a `nostrconnect://` code.
 
 ## Limits
 
 - Only keys on the allowlist can stream. A key taken off the list keeps a live it already started, until that live ends.
-- Streaming needs a NIP-07 extension, which few phone browsers have: without a remote signer (NIP-46), most phones can watch but not stream.
+- Few phone browsers have a NIP-07 extension: on a phone, streaming goes through a NIP-46 signer app, or a pasted `nsec`.
 - Nothing is recorded: MediaMTX only relays the stream.
 - Audio stays Opus in the HLS output, since MediaMTX does not transcode. A player that cannot decode Opus in fMP4 would need a transcoded rendition.
 - The viewer count (`current_participants`) is not published.

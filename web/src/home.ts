@@ -1,7 +1,8 @@
 import { ALLOWLIST_PAGE, MEDIA_URL } from './config'
 import { t } from './i18n'
-import { displayName, onProfiles } from './nostr'
-import { extensionAvailable, signer, useExtensionSigner, useLocalSigner } from './signer'
+import { onProfiles } from './nostr'
+import { showIdentity } from './login'
+import { signer } from './signer'
 import { mountStudio, type StudioOptions } from './studio'
 import { $, LAMP_FACE, setRoom } from './ui'
 
@@ -59,44 +60,16 @@ export function mountHome(root: HTMLElement): () => void {
     }
     void showAccess()
 
-    let identityRender = 0
     const changeSigner = () => {
+      showNotice()
       access = mayStream(signer().pubkey)
       void showAccess()
-      void renderIdentity()
+      renderIdentity()
     }
-    const renderIdentity = async () => {
-      const render = ++identityRender
-      const me = signer()
-      const text = document.createElement('span')
-      const action = document.createElement('button')
-      action.type = 'button'
-      action.className = 'link'
-      if (me.viaExtension) {
-        text.textContent = t.identityOf(displayName(me.pubkey))
-        action.textContent = t.useAnonymous
-        action.addEventListener('click', () => {
-          useLocalSigner()
-          changeSigner()
-        })
-      } else {
-        text.textContent = t.anonymousIdentity
-        action.textContent = t.useExtension
-        action.addEventListener('click', async () => {
-          try {
-            await useExtensionSigner()
-            showNotice()
-          } catch {
-            showNotice(t.extensionNoKey)
-          }
-          changeSigner()
-        })
-      }
-      identity.replaceChildren(text)
-      if ((me.viaExtension || (await extensionAvailable())) && render === identityRender) identity.append(action)
-    }
-    void renderIdentity()
-    const stopProfiles = onProfiles(() => void renderIdentity())
+    const renderIdentity = () =>
+      showIdentity(identity, { anonymous: t.anonymousIdentity, named: t.identityOf }, changeSigner)
+    renderIdentity()
+    const stopProfiles = onProfiles(renderIdentity)
 
     lamp.addEventListener('click', async () => {
       lamp.disabled = capturing = true
@@ -149,7 +122,7 @@ function notListed(): (string | Node)[] {
   link.target = '_blank'
   link.rel = 'noopener'
   link.textContent = 'nostr-allowlist'
-  const [before, after] = (signer().viaExtension ? t.keyNotListed : t.anonymousNotListed).split('{list}')
+  const [before, after] = (signer().kind === 'anonymous' ? t.anonymousNotListed : t.keyNotListed).split('{list}')
   return [before, link, after]
 }
 

@@ -76,7 +76,7 @@ export function chatTemplate(address: string, content: string, relay = ''): Even
   return { kind: CHAT_KIND, created_at: now(), tags: [['a', address, relay, 'root']], content }
 }
 
-// NIP-65 write relays, so followers of an extension user find the live where they look.
+// NIP-65 write relays, so followers of a logged-in user find the live where they look.
 export async function writeRelays(pubkey: string): Promise<string[]> {
   const list = await pool.get(unique(RELAYS, PROFILE_RELAYS), { kinds: [10002], authors: [pubkey] }, { maxWait: 3000 })
   if (!list) return []

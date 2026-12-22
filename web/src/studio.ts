@@ -102,7 +102,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
       try {
         token = await getToken(`${MEDIA_URL}/${path}/whip`, 'POST', (t) => me.sign(t))
       } catch {
-        throw new StudioError(t.extensionRefusedSign)
+        throw new StudioError(t.signRefused)
       }
       await whip.publish(stream, token)
       if (ended) return
@@ -112,7 +112,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
       if (ended) return
 
       setStatus(t.announcing)
-      const relays = unique(RELAYS, me.viaExtension ? await writeRelays(me.pubkey) : [])
+      const relays = unique(RELAYS, me.kind === 'anonymous' ? [] : await writeRelays(me.pubkey))
       live = { pubkey: me.pubkey, d, title: currentTitle(), streaming: playlist, starts: now(), status: 'live', relays }
       try {
         await announce()

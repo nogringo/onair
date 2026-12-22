@@ -331,6 +331,145 @@ button.lamp:hover:not(:disabled) .lamp-text {
   cursor: pointer;
 }
 
+/* Login */
+
+.login {
+  width: min(26rem, calc(100vw - 2rem));
+  max-height: calc(100svh - 2rem);
+  padding: 1.25rem 1.5rem 1.5rem;
+  border: 0;
+  border-radius: 12px;
+  background: #ebe7f1;
+  color: var(--ink);
+  box-shadow: 0 1.5rem 3rem -1rem rgb(35 31 41 / 0.55);
+}
+
+.login::backdrop {
+  background: rgb(35 31 41 / 0.5);
+}
+
+.login-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.login h2,
+.login h3 {
+  margin: 0;
+  font-family: var(--font-sign);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.login h2 {
+  font-size: 1.875rem;
+}
+
+.login h3 {
+  font-size: 1.25rem;
+}
+
+.login-close {
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-right: -0.5rem;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 1.75rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.login-close:hover {
+  background: rgb(35 31 41 / 0.08);
+}
+
+.login-section {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid rgb(35 31 41 / 0.15);
+}
+
+.login-note {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.login-qr {
+  justify-self: center;
+  width: min(14rem, 100%);
+  line-height: 0;
+}
+
+.login-qr svg {
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.login-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.login-row .button {
+  flex: 1;
+}
+
+.login-form {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.login-form label {
+  font-weight: 600;
+}
+
+.login-form input {
+  flex: 1 1 8rem;
+  min-width: 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid rgb(35 31 41 / 0.28);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.7);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.login-form input::placeholder {
+  color: #5d5669;
+}
+
+.login-form .button {
+  flex: none;
+}
+
+.login-error {
+  margin: 1.25rem 0 0;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--glass-on);
+  background: rgb(240 55 43 / 0.1);
+  color: var(--alert);
+}
+
+.login-error a {
+  color: inherit;
+  font-weight: 600;
+  text-underline-offset: 0.15em;
+}
+
 /* Studio and viewer */
 
 .studio {
@@ -609,6 +748,12 @@ input.bar-title:focus-visible {
   margin: 0;
   font-size: 0.875rem;
   color: var(--host);
+}
+
+.chat-identity {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--studio-soft);
 }
 
 .missing {

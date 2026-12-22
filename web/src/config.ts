@@ -7,6 +7,9 @@ const DEFAULT_RELAYS = [
 
 export const PROFILE_RELAYS = ['wss://purplepag.es']
 
+// Where the nostrconnect:// handshake with a NIP-46 signer app happens.
+export const CONNECT_RELAYS = ['wss://promenade.fiatjaf.com', 'wss://relay.ditto.pub', 'wss://relay.primal.net']
+
 export const RELAYS: string[] = import.meta.env.VITE_RELAYS
   ? import.meta.env.VITE_RELAYS.split(',').map((r: string) => r.trim()).filter(Boolean)
   : DEFAULT_RELAYS

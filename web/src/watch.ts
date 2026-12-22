@@ -78,6 +78,7 @@ export function mountWatch(root: HTMLElement, naddr: string): () => void {
       relays: unique(live?.relays.slice(0, 4) ?? [], relays),
       host: pointer.pubkey,
       emptyText: t.nobodyWrote,
+      identity: true,
     })
   }
 

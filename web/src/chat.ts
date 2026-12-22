@@ -1,5 +1,6 @@
 import type { Event } from 'nostr-tools/pure'
 import { t } from './i18n'
+import { showIdentity } from './login'
 import { CHAT_KIND, chatTemplate, displayName, onProfiles, pool, publish } from './nostr'
 import { signer } from './signer'
 import { $ } from './ui'
@@ -9,9 +10,11 @@ interface ChatOptions {
   relays: string[]
   host: string
   emptyText: string
+  // Lets the person log in or out from the chat. Off in the studio, where the host must stay who the live says.
+  identity?: boolean
 }
 
-export function mountChat(container: HTMLElement, { address, relays, host, emptyText }: ChatOptions): () => void {
+export function mountChat(container: HTMLElement, { address, relays, host, emptyText, identity }: ChatOptions): () => void {
   container.innerHTML = `
     <h2 class="chat-heading">${t.chat}</h2>
     <ol class="chat-log"></ol>
@@ -21,7 +24,8 @@ export function mountChat(container: HTMLElement, { address, relays, host, empty
       <input id="chat-input" name="message" autocomplete="off" maxlength="500" placeholder="${t.writeMessage}" required>
       <button type="submit" class="button">${t.send}</button>
     </form>
-    <p class="chat-error" role="alert" hidden></p>`
+    <p class="chat-error" role="alert" hidden></p>
+    <p class="chat-identity" hidden></p>`
 
   const log = $<HTMLOListElement>(container, '.chat-log')
   const empty = $(container, '.chat-empty')
@@ -29,8 +33,19 @@ export function mountChat(container: HTMLElement, { address, relays, host, empty
   const input = $<HTMLInputElement>(container, '#chat-input')
   const send = $<HTMLButtonElement>(container, 'button[type=submit]')
   const error = $(container, '.chat-error')
+  const identityLine = $(container, '.chat-identity')
   const seen = new Set<string>()
   empty.textContent = emptyText
+
+  const renderIdentity = () => {
+    if (!identity) return
+    identityLine.hidden = false
+    showIdentity(identityLine, { anonymous: t.chatAnonymous, named: t.chatAs }, () => {
+      error.hidden = true
+      renderIdentity()
+    })
+  }
+  renderIdentity()
 
   const add = (event: Event) => {
     if (seen.has(event.id) || !event.content.trim()) return
@@ -69,6 +84,7 @@ export function mountChat(container: HTMLElement, { address, relays, host, empty
     log.querySelectorAll<HTMLElement>('.chat-author').forEach((author) => {
       author.textContent = displayName(author.dataset.pubkey!)
     })
+    renderIdentity()
   })
 
   form.addEventListener('submit', async (e) => {
