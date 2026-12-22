@@ -1,7 +1,7 @@
 import { ALLOWLIST_PAGE, MEDIA_URL } from './config'
 import { t } from './i18n'
 import { onProfiles } from './nostr'
-import { showIdentity } from './login'
+import { openLogin, showIdentity } from './login'
 import { signer } from './signer'
 import { mountStudio, type StudioOptions } from './studio'
 import { $, LAMP_FACE, setRoom } from './ui'
@@ -51,12 +51,17 @@ export function mountHome(root: HTMLElement): () => void {
 
     let access = mayStream(signer().pubkey)
     let capturing = false
+    // The anonymous key is never on the list: the lamp asks for a key that may be.
+    const needsLogin = (allowed: boolean | undefined) => signer().kind === 'anonymous' && allowed !== true
     const showAccess = async () => {
       const check = access
       const allowed = await check
       if (check !== access || capturing) return
-      lamp.disabled = allowed === false
-      hint.replaceChildren(...(allowed === false ? notListed() : [t.homeHint]))
+      const login = needsLogin(allowed)
+      lamp.disabled = allowed === false && !login
+      lamp.setAttribute('aria-label', login ? t.lampLogInLabel : t.lampLabel)
+      if (login) hint.replaceChildren(...withListLink(t.anonymousNotListed))
+      else hint.replaceChildren(...(allowed === false ? withListLink(t.keyNotListed) : [t.homeHint]))
     }
     void showAccess()
 
@@ -73,9 +78,11 @@ export function mountHome(root: HTMLElement): () => void {
 
     lamp.addEventListener('click', async () => {
       lamp.disabled = capturing = true
-      if ((await access) === false) {
+      const allowed = await access
+      if (needsLogin(allowed) || allowed === false) {
         capturing = false
         void showAccess()
+        if (needsLogin(allowed)) openLogin(changeSigner)
         return
       }
       const source = new FormData(form).get('source') as StudioOptions['source']
@@ -116,13 +123,14 @@ async function mayStream(pubkey: string): Promise<boolean | undefined> {
   }
 }
 
-function notListed(): (string | Node)[] {
+// `text` holds {list}, which becomes a link to the allowlist.
+function withListLink(text: string): (string | Node)[] {
   const link = document.createElement('a')
   link.href = ALLOWLIST_PAGE
   link.target = '_blank'
   link.rel = 'noopener'
   link.textContent = 'nostr-allowlist'
-  const [before, after] = (signer().kind === 'anonymous' ? t.anonymousNotListed : t.keyNotListed).split('{list}')
+  const [before, after] = text.split('{list}')
   return [before, link, after]
 }
 

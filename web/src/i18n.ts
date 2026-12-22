@@ -1,5 +1,6 @@
 const fr = {
   lampLabel: 'ON AIR : passer en direct',
+  lampLogInLabel: 'ON AIR : se connecter pour passer en direct',
   homeHint: 'Appuie sur la lampe pour passer en direct sur Nostr.',
   titleLabel: 'Titre',
   defaultTitle: 'Live sur Nostr',
@@ -11,7 +12,7 @@ const fr = {
   identityOf: (name: string) => `Identité : ${name}. `,
   anonymousIdentity: 'Identité anonyme, gardée dans ce navigateur. ',
   // {list} becomes a link to the allowlist.
-  anonymousNotListed: 'Ici, seules les clés de la liste {list} peuvent passer en direct. Connecte-toi avec une clé qui y figure.',
+  anonymousNotListed: 'Ici, seules les clés de la liste {list} peuvent passer en direct. Appuie sur la lampe pour te connecter avec la tienne.',
   keyNotListed: "Ici, seules les clés de la liste {list} peuvent passer en direct, et la tienne n'y est pas.",
   useAnonymous: "Utiliser l'identité anonyme",
   logIn: 'Se connecter',
@@ -100,6 +101,7 @@ const fr = {
 
 const en: typeof fr = {
   lampLabel: 'ON AIR: go live',
+  lampLogInLabel: 'ON AIR: log in to go live',
   homeHint: 'Press the lamp to go live on Nostr.',
   titleLabel: 'Title',
   defaultTitle: 'Live on Nostr',
@@ -110,7 +112,7 @@ const en: typeof fr = {
   pickScreen: 'Pick the screen or window to stream.',
   identityOf: (name) => `Identity: ${name}. `,
   anonymousIdentity: 'Anonymous identity, kept in this browser. ',
-  anonymousNotListed: 'Only keys on the {list} list can go live here. Log in with a key that is on it.',
+  anonymousNotListed: 'Only keys on the {list} list can go live here. Press the lamp to log in with yours.',
   keyNotListed: "Only keys on the {list} list can go live here, and yours isn't on it.",
   useAnonymous: 'Use the anonymous identity',
   logIn: 'Log in',
