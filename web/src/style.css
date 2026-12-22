@@ -155,8 +155,25 @@ button.lamp.is-on:disabled {
   white-space: nowrap;
 }
 
-button.lamp:hover:not(:disabled) .lamp-text {
-  color: #94524a;
+button.lamp:not(:disabled, .is-on) .lamp-text {
+  transition:
+    color 250ms ease,
+    text-shadow 250ms ease;
+}
+
+button.lamp:is(:hover, :focus-visible):not(:disabled, .is-on) .lamp-text {
+  color: #c0665a;
+  text-shadow: 0 0 0.35em rgb(255 106 85 / 0.35);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button.lamp:not(:disabled, .is-on, :hover, :focus-visible) .lamp-text {
+    animation: lamp-idle 3.2s ease-in-out infinite;
+  }
+}
+
+@keyframes lamp-idle {
+  50% { color: #8e4c44; }
 }
 
 .lamp.is-on {
@@ -277,7 +294,7 @@ button.lamp:hover:not(:disabled) .lamp-text {
 .field input[name='title'] {
   width: min(20rem, 80vw);
   padding: 0.6rem 0.8rem;
-  border: 1px solid rgb(35 31 41 / 0.28);
+  border: 1px solid rgb(35 31 41 / 0.5);
   border-radius: 8px;
   background: rgb(255 255 255 / 0.55);
   color: var(--ink);
@@ -302,7 +319,8 @@ button.lamp:hover:not(:disabled) .lamp-text {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.55rem 0;
+  /* The title input's padding and border, so both fields line up top and bottom. */
+  padding: calc(0.6rem + 1px) 0;
   color: var(--ink);
   font-size: 1rem;
   cursor: pointer;
@@ -441,7 +459,7 @@ button.lamp:hover:not(:disabled) .lamp-text {
   flex: 1 1 8rem;
   min-width: 0;
   padding: 0.6rem 0.8rem;
-  border: 1px solid rgb(35 31 41 / 0.28);
+  border: 1px solid rgb(35 31 41 / 0.5);
   border-radius: 8px;
   background: rgb(255 255 255 / 0.7);
   color: var(--ink);
