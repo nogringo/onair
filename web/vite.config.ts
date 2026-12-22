@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite'
 
 const mediamtx = process.env.MEDIAMTX_HOST ?? '127.0.0.1'
@@ -13,4 +14,5 @@ export default defineConfig({
       '/thumbs/': { target: 'http://127.0.0.1:8080' },
     },
   },
+  test: { environment: 'happy-dom' },
 })

@@ -3,7 +3,7 @@ import type { VerifiedEvent } from 'nostr-tools/pure'
 import { mountChat } from './chat'
 import { t } from './i18n'
 import { MEDIA_URL, REFRESH_EVERY_MS, RELAYS } from './config'
-import { addressOf, liveTemplate, naddrOf, now, publish, unique, writeRelays, type Live } from './nostr'
+import { addressOf, increasingTimestamps, liveTemplate, naddrOf, now, publish, unique, writeRelays, type Live } from './nostr'
 import { signer } from './signer'
 import { $, LAMP_FACE, copyText, formatClock, setRoom } from './ui'
 import { WhipError, WhipPublisher } from './whip'
@@ -82,11 +82,10 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   const signsHere = me.kind === 'anonymous' || me.kind === 'key'
   let parting: VerifiedEvent | undefined
 
-  let lastCreatedAt = 0
-  // Two versions of an addressable event with the same created_at tie, and the tie may go to the older one.
+  const nextCreatedAt = increasingTimestamps()
   const signLive = (state: Omit<Live, 'createdAt'>) => {
     const template = liveTemplate(state)
-    template.created_at = lastCreatedAt = Math.max(template.created_at, lastCreatedAt + 1)
+    template.created_at = nextCreatedAt(template.created_at)
     return me.sign(template)
   }
 

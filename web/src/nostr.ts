@@ -12,6 +12,15 @@ const STALE_AFTER = 60 * 60
 
 export const now = () => Math.floor(Date.now() / 1000)
 
+// NIP-01: on equal created_at, the lowest id wins.
+export const isNewer = (a: Event, b: Event) => a.created_at > b.created_at || (a.created_at === b.created_at && a.id < b.id)
+
+// Two versions of an addressable event with the same created_at tie, and the tie may go to the older one.
+export function increasingTimestamps(): (at: number) => number {
+  let last = 0
+  return (at) => (last = Math.max(at, last + 1))
+}
+
 export async function publish(relays: string[], event: VerifiedEvent): Promise<void> {
   await Promise.any(pool.publish(relays, event, { maxWait: 8000 }))
 }

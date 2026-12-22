@@ -45,7 +45,7 @@ The browser's anonymous key is not on the allowlist. To stream locally with a ke
 
 Without `VITE_RELAYS`, a local live is announced on the public relays with a `localhost` stream URL that nobody else can open. Set `VITE_RELAYS` to a local relay to keep tests to yourself.
 
-The auth service has unit tests: `cd server/auth && npm test`.
+The auth service and the site have unit tests: `cd server/auth && npm test`, `cd web && npm test`.
 
 ## Deploy
 

@@ -3,14 +3,11 @@ import type { Event } from 'nostr-tools/pure'
 import { mountChat } from './chat'
 import { t } from './i18n'
 import { RELAYS } from './config'
-import { LIVE_KIND, addressOf, displayName, onProfiles, parseLive, pool, unique, type Live } from './nostr'
+import { LIVE_KIND, addressOf, displayName, isNewer, onProfiles, parseLive, pool, unique, type Live } from './nostr'
 import { playHls } from './player'
 import { $, LAMP_FACE, setRoom } from './ui'
 
 const NOT_FOUND_AFTER_MS = 8000
-
-// NIP-01: on equal created_at, the lowest id wins.
-const isNewer = (a: Event, b: Event) => a.created_at > b.created_at || (a.created_at === b.created_at && a.id < b.id)
 
 export function mountWatch(root: HTMLElement, naddr: string): () => void {
   setRoom('studio')

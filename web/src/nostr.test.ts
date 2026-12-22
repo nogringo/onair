@@ -1,0 +1,48 @@
+import * as nip19 from 'nostr-tools/nip19'
+import { finalizeEvent, generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
+import { expect, test } from 'vitest'
+import { LIVE_KIND, increasingTimestamps, isNewer, liveTemplate, naddrOf, now, parseLive, type Live } from './nostr'
+
+const sk = generateSecretKey()
+const pubkey = getPublicKey(sk)
+const live: Omit<Live, 'createdAt'> = {
+  pubkey,
+  d: 'abc123',
+  title: 'Test',
+  streaming: 'https://media.example/live/x/index.m3u8',
+  image: 'https://media.example/thumbs/x.jpg',
+  starts: 1_700_000_000,
+  status: 'live',
+  relays: ['wss://a.example', 'wss://b.example'],
+}
+
+test('a live event reads back as the live it was made from', () => {
+  const event = finalizeEvent(liveTemplate(live), sk)
+  expect(parseLive(event)).toEqual({ ...live, createdAt: event.created_at })
+})
+
+test('a live with no update for an hour reads as ended', () => {
+  const at = (age: number) => finalizeEvent({ ...liveTemplate(live), created_at: now() - age }, sk)
+  expect(parseLive(at(3500)).status).toBe('live')
+  expect(parseLive(at(3700)).status).toBe('ended')
+})
+
+test('the newest version wins, and the lowest id breaks a tie', () => {
+  const version = (created_at: number, id: string) => ({ created_at, id }) as Event
+  expect(isNewer(version(2, 'b'), version(1, 'a'))).toBe(true)
+  expect(isNewer(version(1, 'a'), version(2, 'b'))).toBe(false)
+  expect(isNewer(version(1, 'a'), version(1, 'b'))).toBe(true)
+  expect(isNewer(version(1, 'b'), version(1, 'a'))).toBe(false)
+})
+
+test('timestamps keep increasing within the same second', () => {
+  const next = increasingTimestamps()
+  expect([next(100), next(100), next(100), next(200), next(150)]).toEqual([100, 101, 102, 200, 201])
+})
+
+test('an naddr names at most three relays', () => {
+  const relays = ['wss://a.example', 'wss://b.example', 'wss://c.example', 'wss://d.example']
+  const decoded = nip19.decode(naddrOf(pubkey, 'abc123', relays))
+  expect(decoded.type).toBe('naddr')
+  expect(decoded.data).toEqual({ kind: LIVE_KIND, pubkey, identifier: 'abc123', relays: relays.slice(0, 3) })
+})
