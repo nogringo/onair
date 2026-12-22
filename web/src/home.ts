@@ -147,7 +147,11 @@ async function capture(source: StudioOptions['source']): Promise<MediaStream | s
           return navigator.mediaDevices.getUserMedia({ video })
         })
     }
-    const screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 } }, audio: false })
+    // A large screen at the capped bitrate would keep its size and lose its frame rate.
+    const screen = await navigator.mediaDevices.getDisplayMedia({
+      video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { ideal: 30 } },
+      audio: false,
+    })
     screen.getVideoTracks()[0].contentHint = 'detail'
     const mic = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => undefined)
     mic?.getAudioTracks().forEach((t) => screen.addTrack(t))
