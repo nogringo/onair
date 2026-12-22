@@ -56,7 +56,7 @@ cd ../server && cp .env.example .env   # then set DOMAIN and PUBLIC_IP
 docker compose up -d
 ```
 
-Caddy serves `web/dist`, sends `/live/...` to MediaMTX (WHIP and WHEP to port 8889, HLS to port 8888) and `/allowed/...` to the auth service. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's URL.
+Caddy serves `web/dist`, sends `/live/...` to MediaMTX (WHIP and WHEP to port 8889, HLS to port 8888) and `/allowed/...` to the auth service. The site keeps keys in `localStorage`, so Caddy also sends a `Content-Security-Policy` that lets it run only its own scripts. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's URL.
 
 ### Behind an existing reverse proxy
 
