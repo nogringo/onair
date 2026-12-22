@@ -26,6 +26,8 @@
 		# The page keeps keys in localStorage, so only its own scripts may run. Relays and streams can be anywhere.
 		header Content-Security-Policy "default-src 'self'; media-src 'self' blob: https:; connect-src 'self' https: wss:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		header X-Content-Type-Options nosniff
+		# Signer apps running in a browser fetch it from the nostrconnect:// URI.
+		header /icon.png Access-Control-Allow-Origin *
 		root * /srv/www
 		file_server
 	}

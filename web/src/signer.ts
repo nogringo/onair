@@ -94,6 +94,7 @@ export function nostrConnect(abort: AbortSignal): { uri: string; signer: Promise
     perms: PERMS,
     name: 'On Air',
     url: location.origin,
+    image: `${location.origin}/icon.png`,
   })
   const connected = BunkerSigner.fromURI(clientKey, uri, { pool, onauth: openAuth }, abort)
   return { uri, signer: connected.then((remote) => adopt(remote, clientKey)) }
