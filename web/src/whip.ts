@@ -11,14 +11,17 @@ const VIDEO_BITRATE = 2_500_000
 export class WhipPublisher {
   private readonly pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle' })
   private resource?: string
+  private videoSender?: RTCRtpSender
 
   constructor(private readonly endpoint: string) {}
 
   async publish(stream: MediaStream, token: string): Promise<void> {
     for (const track of stream.getTracks()) {
       const transceiver = this.pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] })
+      if (track.kind !== 'video') continue
       // MediaMTX copies the video into HLS as is, and HLS has no VP8.
-      if (track.kind === 'video') preferH264(transceiver)
+      preferH264(transceiver)
+      this.videoSender = transceiver.sender
     }
 
     await this.pc.setLocalDescription(await this.pc.createOffer())
@@ -50,6 +53,10 @@ export class WhipPublisher {
     })
   }
 
+  async replaceVideo(track: MediaStreamTrack) {
+    await this.videoSender?.replaceTrack(track)
+  }
+
   stop(keepalive = false) {
     this.pc.close()
     if (this.resource) fetch(this.resource, { method: 'DELETE', keepalive }).catch(() => {})
@@ -57,7 +64,7 @@ export class WhipPublisher {
   }
 
   private async capVideoBitrate() {
-    const sender = this.pc.getSenders().find((s) => s.track?.kind === 'video')
+    const sender = this.videoSender
     if (!sender) return
     const parameters = sender.getParameters()
     if (!parameters.encodings?.length) return

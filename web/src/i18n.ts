@@ -72,6 +72,10 @@ const fr = {
   endedAfter: (clock: string) => `Live terminé après ${clock}.`,
   goLiveAgain: 'Repasser en direct',
   screenShareStopped: "Le partage d'écran s'est arrêté.",
+  shareStoppedLive: "Le partage d'écran s'est arrêté. Les spectateurs voient un écran d'attente jusqu'à ce que tu choisisses une autre fenêtre.",
+  switchWindow: 'Changer de fenêtre',
+  pickWindow: 'Choisir une fenêtre',
+  backSoon: 'On revient tout de suite',
   cameraDisconnected: "La caméra s'est déconnectée.",
   connectionLost: 'La connexion au serveur vidéo a été perdue.',
 
@@ -174,6 +178,10 @@ const en: typeof fr = {
   endedAfter: (clock) => `Live ended after ${clock}.`,
   goLiveAgain: 'Go live again',
   screenShareStopped: 'Screen sharing stopped.',
+  shareStoppedLive: 'Screen sharing stopped. Viewers see a waiting screen until you pick another window.',
+  switchWindow: 'Switch window',
+  pickWindow: 'Pick a window',
+  backSoon: 'Back in a moment',
   cameraDisconnected: 'The camera was disconnected.',
   connectionLost: 'The connection to the video server was lost.',
 

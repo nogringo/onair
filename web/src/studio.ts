@@ -28,12 +28,16 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
       </header>
       <div class="stage">
         <video class="stage-video" autoplay muted playsinline></video>
-        <div class="stage-overlay"><p class="stage-status" role="status"></p></div>
+        <div class="stage-overlay">
+          <p class="stage-status" role="status"></p>
+          <button type="button" class="button" data-pick hidden>${t.pickWindow}</button>
+        </div>
       </div>
       <div class="controls">
         <div class="controls-devices">
           <button type="button" class="button" data-toggle="audio" aria-pressed="false">${t.muteMic}</button>
           <button type="button" class="button" data-toggle="video" aria-pressed="false">${t.hideVideo}</button>
+          <button type="button" class="button" data-switch hidden>${t.switchWindow}</button>
         </div>
         <div class="share" hidden>
           <label for="share-link">${t.shareLink}</label>
@@ -59,6 +63,8 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   const endButton = $<HTMLButtonElement>(root, '[data-end]')
   const controls = $(root, '.controls')
   const chat = $(root, '.chat')
+  const pickButton = $<HTMLButtonElement>(root, '[data-pick]')
+  const switchButton = $<HTMLButtonElement>(root, '[data-switch]')
 
   const { stream } = options
   video.srcObject = stream
@@ -78,6 +84,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   let unmountChat = () => {}
   let clockTimer: number | undefined
   let refreshTimer: number | undefined
+  let videoOn = true
 
   const signsHere = me.kind === 'anonymous' || me.kind === 'key'
   let parting: VerifiedEvent | undefined
@@ -219,6 +226,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
       exit(reason)
       return
     }
+    pickButton.hidden = true
     lamp.classList.remove('is-on')
     clock.textContent = formatClock(duration)
     controls.hidden = true
@@ -275,23 +283,66 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
 
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-toggle]')) {
     const kind = button.dataset.toggle as 'audio' | 'video'
-    const tracks = kind === 'audio' ? stream.getAudioTracks() : stream.getVideoTracks()
-    if (!tracks.length) {
+    const tracks = () => (kind === 'audio' ? stream.getAudioTracks() : stream.getVideoTracks())
+    if (!tracks().length) {
       button.hidden = true
       continue
     }
     button.addEventListener('click', () => {
       const off = button.getAttribute('aria-pressed') !== 'true'
-      tracks.forEach((t) => (t.enabled = !off))
+      if (kind === 'video') videoOn = !off
+      tracks().forEach((t) => (t.enabled = !off))
       button.setAttribute('aria-pressed', String(off))
       if (kind === 'audio') button.textContent = off ? t.unmuteMic : t.muteMic
       else button.textContent = off ? t.showVideo : t.hideVideo
     })
   }
 
-  stream.getVideoTracks()[0]?.addEventListener('ended', () =>
-    end(options.source === 'screen' ? t.screenShareStopped : t.cameraDisconnected),
-  )
+  const useVideo = async (next: MediaStreamTrack) => {
+    next.enabled = videoOn
+    await whip.replaceVideo(next)
+    if (ended) return next.stop()
+    for (const previous of stream.getVideoTracks()) {
+      stream.removeTrack(previous)
+      previous.stop()
+    }
+    stream.addTrack(next)
+    video.srcObject = stream
+  }
+
+  // The live stays on air, so that one game can close and the next one take over.
+  const shareStopped = () => {
+    if (ended) return
+    if (!live) return void end(t.screenShareStopped)
+    void useVideo(standbyTrack(video.videoWidth, video.videoHeight))
+    setStatus(t.shareStoppedLive)
+    pickButton.hidden = false
+  }
+
+  const pickWindow = async () => {
+    let next: MediaStreamTrack
+    try {
+      next = await captureWindow()
+    } catch {
+      return
+    }
+    if (ended) return next.stop()
+    next.addEventListener('ended', shareStopped)
+    await useVideo(next)
+    if (pickButton.hidden) return
+    pickButton.hidden = true
+    overlay.hidden = true
+  }
+
+  const firstVideo = stream.getVideoTracks()[0]
+  if (options.source === 'screen') {
+    firstVideo?.addEventListener('ended', shareStopped)
+    switchButton.hidden = false
+    switchButton.addEventListener('click', pickWindow)
+    pickButton.addEventListener('click', pickWindow)
+  } else {
+    firstVideo?.addEventListener('ended', () => end(t.cameraDisconnected))
+  }
   whip.onConnectionLost(() => end(t.connectionLost))
   endButton.addEventListener('click', () => end())
   $<HTMLButtonElement>(root, '[data-copy]').addEventListener('click', (e) =>
@@ -317,6 +368,40 @@ async function waitForPlaylist(url: string, timeoutMs: number, stopped: () => bo
     } catch {}
     await new Promise((r) => setTimeout(r, 1000))
   }
+}
+
+export async function captureWindow(): Promise<MediaStreamTrack> {
+  // A large screen at the capped bitrate would keep its size and lose its frame rate.
+  const screen = await navigator.mediaDevices.getDisplayMedia({
+    video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { ideal: 30 } },
+    audio: false,
+  })
+  const [track] = screen.getVideoTracks()
+  track.contentHint = 'detail'
+  return track
+}
+
+// Same size as the last frame, so that HLS players need not reinitialize. A hidden tab
+// runs timers about once a second, which is enough for a still image.
+function standbyTrack(width: number, height: number): MediaStreamTrack {
+  const canvas = document.createElement('canvas')
+  canvas.width = width || 1280
+  canvas.height = height || 720
+  const context = canvas.getContext('2d')!
+  const colors = getComputedStyle(document.documentElement)
+  const paint = () => {
+    context.fillStyle = colors.getPropertyValue('--studio')
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.fillStyle = colors.getPropertyValue('--studio-ink')
+    context.font = `700 ${Math.round(canvas.height / 10)}px 'Big Shoulders Variable', 'Arial Narrow', sans-serif`
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.fillText(t.backSoon, canvas.width / 2, canvas.height / 2, canvas.width * 0.9)
+  }
+  paint()
+  const [track] = canvas.captureStream(1).getVideoTracks()
+  const timer = setInterval(() => (track.readyState === 'live' ? paint() : clearInterval(timer)), 1000)
+  return track
 }
 
 const THUMBNAIL_WIDTH = 640

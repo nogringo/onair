@@ -3,7 +3,7 @@ import { t } from './i18n'
 import { onProfiles } from './nostr'
 import { openLogin, showIdentity } from './login'
 import { signer } from './signer'
-import { mountStudio, type StudioOptions } from './studio'
+import { captureWindow, mountStudio, type StudioOptions } from './studio'
 import { $, LAMP_FACE, setRoom } from './ui'
 
 const LAST_TITLE = 'onair:title'
@@ -147,12 +147,7 @@ async function capture(source: StudioOptions['source']): Promise<MediaStream | s
           return navigator.mediaDevices.getUserMedia({ video })
         })
     }
-    // A large screen at the capped bitrate would keep its size and lose its frame rate.
-    const screen = await navigator.mediaDevices.getDisplayMedia({
-      video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { ideal: 30 } },
-      audio: false,
-    })
-    screen.getVideoTracks()[0].contentHint = 'detail'
+    const screen = new MediaStream([await captureWindow()])
     const mic = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => undefined)
     mic?.getAudioTracks().forEach((t) => screen.addTrack(t))
     return screen

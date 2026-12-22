@@ -567,7 +567,8 @@ input.bar-title:focus-visible {
 }
 
 .stage:has(.is-ended),
-.stage-overlay.is-ended {
+.stage-overlay.is-ended,
+.stage-overlay:has([data-pick]:not([hidden])) {
   background: var(--studio);
 }
 
