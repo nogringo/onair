@@ -11,6 +11,10 @@
 		reverse_proxy mediamtx:8888
 	}
 
+	handle /allowed/* {
+		reverse_proxy auth:8080
+	}
+
 	handle {
 		root * /srv/www
 		file_server

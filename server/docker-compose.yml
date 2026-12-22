@@ -17,6 +17,8 @@ services:
   auth:
     build: ./auth
     restart: unless-stopped
+    environment:
+      ALLOWLIST: ${ALLOWLIST:-}
 
   caddy:
     image: caddy:2

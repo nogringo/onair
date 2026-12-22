@@ -14,8 +14,9 @@ browser --WHIP + NIP-98 token--> Caddy --> MediaMTX --HLS--> viewers (this site,
 ```
 
 - Language: French or English, the first of the two in the browser's language list, English when neither is there. The texts live in `web/src/i18n.ts`.
-- Identity: by default, an anonymous key generated in the browser and kept in `localStorage`. With a NIP-07 extension, the person streams as themselves, and the live event also goes to the write relays of their NIP-65 list.
-- Each live gets the path `live/<pubkey>/<d>`. The browser signs a NIP-98 event (kind 27235) for the WHIP URL and sends it as `Authorization: Bearer <base64>`. MediaMTX asks the auth service, which accepts a publish only if the token is valid, less than 60 seconds old, made for that exact URL, and signed by the pubkey in the path. Anyone can read.
+- Identity: by default, an anonymous key generated in the browser and kept in `localStorage`, which is enough to write in the chat. To stream, the key must be on the allowlist, so in practice the person uses a NIP-07 extension: they stream as themselves, and the live event also goes to the write relays of their NIP-65 list.
+- Each live gets the path `live/<pubkey>/<d>`. The browser signs a NIP-98 event (kind 27235) for the WHIP URL and sends it as `Authorization: Bearer <base64>`. MediaMTX asks the auth service, which accepts a publish only if the token is valid, less than 60 seconds old, made for that exact URL, signed by the pubkey in the path, and that pubkey is on the allowlist. Anyone can read.
+- Allowlist: the auth service reads the `pubkeys.txt` of [nostr-allowlist](https://github.com/nogringo/nostr-allowlist), keys reviewed one by one, then reads it again every 10 minutes, and keeps the last list it could read. Until a first read works, it refuses every publish and tries again every minute. Before asking for the camera, the site asks `GET /allowed/<pubkey>` and, for a key that is not on the list, keeps the lamp off and says why.
 - Video leaves the browser as H.264 (forced in the SDP offer, since HLS has no VP8) and audio as Opus. MediaMTX remuxes them, without transcoding, into Low-Latency HLS: viewers are about one second behind.
 - The kind 30311 event is published once the HLS playlist answers, then again every 10 minutes (NIP-53 lets clients treat a live with no update for an hour as ended), on each title change, and with `status` `ended` when the live stops. Closing the tab sends the ended event on a best effort basis.
 
@@ -35,9 +36,11 @@ cd server/auth && npm install && npm start
 # MediaMTX, using the local auth service and the machine's own IPs
 MTX_AUTHHTTPADDRESS=http://127.0.0.1:8080/auth MTX_WEBRTCIPSFROMINTERFACES=yes mediamtx server/mediamtx.yml
 
-# The site, on port 5173 (Vite proxies /live to MediaMTX)
+# The site, on port 5173 (Vite proxies /live to MediaMTX and /allowed to the auth service)
 cd web && npm install && npm run dev
 ```
+
+The browser's anonymous key is not on the allowlist. To stream locally with a key that is not on it, write the hex pubkeys you test with in a file, one per line, and start the auth service with `ALLOWLIST=keys.txt npm start`.
 
 Without `VITE_RELAYS`, a local live is announced on the public relays with a `localhost` stream URL that nobody else can open. Set `VITE_RELAYS` to a local relay to keep tests to yourself.
 
@@ -53,7 +56,7 @@ cd ../server && cp .env.example .env   # then set DOMAIN and PUBLIC_IP
 docker compose up -d
 ```
 
-Caddy serves `web/dist` and sends `/live/...` to MediaMTX: WHIP and WHEP to port 8889, HLS to port 8888. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's URL.
+Caddy serves `web/dist`, sends `/live/...` to MediaMTX (WHIP and WHEP to port 8889, HLS to port 8888) and `/allowed/...` to the auth service. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's URL.
 
 ### Behind an existing reverse proxy
 
@@ -84,10 +87,14 @@ MediaMTX still needs port 8189 (UDP and TCP) open on the public IP.
 | `web/.env` | `VITE_RELAYS` | `wss://relay.primal.net`, `wss://relay.damus.io`, `wss://relay.ditto.pub`, `wss://relay.snort.social` |
 | `server/.env` | `DOMAIN` | required |
 | `server/.env` | `PUBLIC_IP` | required, announced to browsers for WebRTC |
+| `server/.env` | `ALLOWLIST` | `https://raw.githubusercontent.com/nogringo/nostr-allowlist/main/pubkeys.txt` (a URL, or a file path when the auth service runs outside Docker) |
+
+With a list of your own, also change `ALLOWLIST_PAGE` in `web/src/config.ts`: it is the page the site links to when a key is not on the list.
 
 ## Limits
 
-- The server is open: anyone with a Nostr key can stream through it, on your bandwidth. To restrict who can publish, add a check (an allowlist of pubkeys, for example) in `server/auth/authorize.js`.
+- Only keys on the allowlist can stream. A key taken off the list keeps a live it already started, until that live ends.
+- Streaming needs a NIP-07 extension, which few phone browsers have: without a remote signer (NIP-46), most phones can watch but not stream.
 - Nothing is recorded: MediaMTX only relays the stream.
 - Audio stays Opus in the HLS output, since MediaMTX does not transcode. A player that cannot decode Opus in fMP4 would need a transcoded rendition.
 - The viewer count (`current_participants`) is not published.

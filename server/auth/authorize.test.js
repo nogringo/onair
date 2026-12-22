@@ -17,52 +17,58 @@ function token({ key = sk, kind = 27235, url = `https://media.example/${path}/wh
 }
 
 const publish = (overrides = {}) => ({ action: 'publish', protocol: 'webrtc', path, token: token(), ...overrides })
+const everyone = () => true
+const nobody = () => false
 
 test('accepts a publish signed by the owner of the path', () => {
-  assert.equal(authorize(publish()), true)
+  assert.equal(authorize(publish(), everyone), true)
+})
+
+test('refuses a publish by a key that is not on the allowlist', () => {
+  assert.equal(authorize(publish(), (key) => key !== pubkey), false)
+})
+
+test('lets anyone read, even with an empty allowlist', () => {
+  assert.equal(authorize({ action: 'read', protocol: 'hls', path }, nobody), true)
 })
 
 test('accepts the token with the NIP-98 scheme prefix', () => {
-  assert.equal(authorize(publish({ token: 'Nostr ' + token() })), true)
-})
-
-test('lets anyone read', () => {
-  assert.equal(authorize({ action: 'read', protocol: 'hls', path }), true)
+  assert.equal(authorize(publish({ token: 'Nostr ' + token() }), everyone), true)
 })
 
 test('refuses a publish without a token', () => {
-  assert.equal(authorize(publish({ token: '' })), false)
+  assert.equal(authorize(publish({ token: '' }), everyone), false)
 })
 
 test('refuses a publish signed by someone else', () => {
-  assert.equal(authorize(publish({ token: token({ key: generateSecretKey() }) })), false)
+  assert.equal(authorize(publish({ token: token({ key: generateSecretKey() }) }), everyone), false)
 })
 
 test('refuses a token made for another stream', () => {
-  assert.equal(authorize(publish({ token: token({ url: `https://media.example/live/${pubkey}/other/whip` }) })), false)
+  assert.equal(authorize(publish({ token: token({ url: `https://media.example/live/${pubkey}/other/whip` }) }), everyone), false)
 })
 
 test('refuses an expired token', () => {
-  assert.equal(authorize(publish({ token: token({ createdAt: now - 600 }) })), false)
+  assert.equal(authorize(publish({ token: token({ createdAt: now - 600 }) }), everyone), false)
 })
 
 test('refuses a token with the wrong kind or method', () => {
-  assert.equal(authorize(publish({ token: token({ kind: 1 }) })), false)
-  assert.equal(authorize(publish({ token: token({ method: 'DELETE' }) })), false)
+  assert.equal(authorize(publish({ token: token({ kind: 1 }) }), everyone), false)
+  assert.equal(authorize(publish({ token: token({ method: 'DELETE' }) }), everyone), false)
 })
 
 test('refuses a tampered event', () => {
   const event = JSON.parse(Buffer.from(token(), 'base64').toString())
   event.created_at += 1
-  assert.equal(authorize(publish({ token: Buffer.from(JSON.stringify(event)).toString('base64') })), false)
+  assert.equal(authorize(publish({ token: Buffer.from(JSON.stringify(event)).toString('base64') }), everyone), false)
 })
 
 test('refuses paths outside live/<pubkey>/<id>', () => {
-  assert.equal(authorize(publish({ path: 'mystream' })), false)
-  assert.equal(authorize(publish({ path: `live/${pubkey}` })), false)
+  assert.equal(authorize(publish({ path: 'mystream' }), everyone), false)
+  assert.equal(authorize(publish({ path: `live/${pubkey}` }), everyone), false)
 })
 
 test('refuses other protocols and actions', () => {
-  assert.equal(authorize(publish({ protocol: 'rtmp' })), false)
-  assert.equal(authorize({ action: 'api' }), false)
+  assert.equal(authorize(publish({ protocol: 'rtmp' }), everyone), false)
+  assert.equal(authorize({ action: 'api' }, everyone), false)
 })
