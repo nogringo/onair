@@ -8,3 +8,9 @@ test('sends an event to the wss relays of its relays tag, ten at most', () => {
   assert.deepEqual(relaysOf(event), relays.slice(0, 10))
   assert.deepEqual(relaysOf({ tags: [] }), [])
 })
+
+test('takes plain ws relays only on this machine', () => {
+  const local = ['ws://localhost:7777', 'ws://127.0.0.1:7777/', 'ws://[::1]:7777']
+  const event = { tags: [['relays', ...local, 'ws://localhost.example', 'ws://10.0.0.2:7777', 'wss://']] }
+  assert.deepEqual(relaysOf(event), local)
+})
