@@ -1,4 +1,5 @@
 import { getToken } from 'nostr-tools/nip98'
+import type { VerifiedEvent } from 'nostr-tools/pure'
 import { mountChat } from './chat'
 import { t } from './i18n'
 import { MEDIA_URL, REFRESH_EVERY_MS, RELAYS } from './config'
@@ -76,6 +77,10 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   let clockTimer: number | undefined
   let refreshTimer: number | undefined
 
+  // An extension or a remote signer cannot sign while the tab closes: keep the ended event signed ahead.
+  const signsHere = me.kind === 'anonymous' || me.kind === 'key'
+  let parting: VerifiedEvent | undefined
+
   let lastCreatedAt = 0
   // Two versions of an addressable event with the same created_at tie, and the tie may go to the older one.
   const signLive = (state: Omit<Live, 'createdAt'>) => {
@@ -86,8 +91,14 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
 
   const announce = async (update: Partial<Live> = {}) => {
     if (!live) return
-    live = { ...live, ...update }
-    await publish(live.relays, await signLive(live))
+    const current = (live = { ...live, ...update })
+    const event = await signLive(current)
+    if (!signsHere && current.status === 'live') {
+      signLive({ ...current, status: 'ended', ends: now() }).then((signed) => {
+        if (!parting || signed.created_at > parting.created_at) parting = signed
+      }, () => {})
+    }
+    await publish(current.relays, event)
   }
 
   const setStatus = (text: string) => {
@@ -211,13 +222,19 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     e.returnValue = ''
   }
 
-  // Best effort: a local key signs synchronously, so the ended event usually leaves before the tab closes.
+  // Best effort: the ended event usually leaves before the tab closes.
   const leave = () => {
     if (!live || ended) return
     const last = live
     whip.stop(true)
     teardown()
-    signLive({ ...last, status: 'ended', ends: now() }).then((event) => publish(last.relays, event))
+    if (signsHere) {
+      signLive({ ...last, status: 'ended', ends: now() })
+        .then((event) => publish(last.relays, event))
+        .catch(() => {})
+    } else if (parting) {
+      publish(last.relays, parting).catch(() => {})
+    }
   }
 
   window.addEventListener('beforeunload', confirmLeave)
