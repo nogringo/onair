@@ -75,7 +75,8 @@ export async function useBunker(input: string, onauth: (url: string) => void): P
   const clientKey = generateSecretKey()
   const remote = BunkerSigner.fromBunker(clientKey, pointer, { pool, onauth: (url) => isWebPage(url) && onauth(url) })
   try {
-    await remote.connect()
+    // BunkerSigner.connect() cannot ask for permissions.
+    await remote.sendRequest('connect', [pointer.pubkey, pointer.secret ?? '', PERMS.join(',')])
   } catch (e) {
     void remote.close()
     throw e
