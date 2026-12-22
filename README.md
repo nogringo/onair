@@ -23,7 +23,7 @@ browser --WHIP + NIP-98 token--> Caddy --> MediaMTX --HLS--> viewers (this site,
 ## Layout
 
 - `web/`: the site. Vite and TypeScript, with nostr-tools, hls.js and uqr (for the QR code), no framework.
-- `server/`: a Docker Compose setup with MediaMTX, the auth service (`server/auth`) and Caddy, which serves the site and the streams on one domain over HTTPS.
+- `server/`: a Docker Compose setup with MediaMTX, the auth service (`server/auth`) and Caddy, which serves the site and the streams on one domain over HTTPS. Caddy's image builds the site (`web/Dockerfile`).
 
 ## Run it locally
 
@@ -51,12 +51,11 @@ The auth service has unit tests: `cd server/auth && npm test`.
 On a machine with Docker, a domain that points at it, and ports 80, 443 and 8189 (UDP and TCP) open:
 
 ```sh
-cd web && npm ci && npm run build
-cd ../server && cp .env.example .env   # then set DOMAIN and PUBLIC_IP
-docker compose up -d
+cd server && cp .env.example .env   # then set DOMAIN and PUBLIC_IP
+docker compose up -d --build
 ```
 
-Caddy serves `web/dist`, sends `/live/...` to MediaMTX (WHIP to port 8889, HLS to port 8888) and `/allowed/...` to the auth service. The site keeps keys in `localStorage`, so Caddy also sends a `Content-Security-Policy` that lets it run only its own scripts. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's URL.
+Caddy serves the site, built into its image, and sends `/live/...` to MediaMTX (WHIP to port 8889, HLS to port 8888) and `/allowed/...` to the auth service. The site keeps keys in `localStorage`, so Caddy also sends a `Content-Security-Policy` that lets it run only its own scripts. After an update of the code, `docker compose up -d --build` builds the site and the auth service again. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's URL.
 
 ### Behind an existing reverse proxy
 
@@ -85,6 +84,7 @@ Trusting `private_ranges` is safe only because Caddy's port is not public: anyon
 | --- | --- | --- |
 | `web/.env` | `VITE_MEDIA_URL` | the site's own origin |
 | `web/.env` | `VITE_RELAYS` | `wss://relay.primal.net`, `wss://relay.damus.io`, `wss://relay.ditto.pub`, `wss://relay.snort.social` |
+| `server/.env` | `VITE_RELAYS` | the same, for the site that Caddy's image builds |
 | `server/.env` | `DOMAIN` | required |
 | `server/.env` | `PUBLIC_IP` | required, announced to browsers for WebRTC |
 | `server/.env` | `TRUSTED_PROXIES` | empty: Caddy trusts no `X-Forwarded-For` (set it behind another proxy) |
