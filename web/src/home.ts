@@ -1,7 +1,7 @@
 import { ALLOWLIST_PAGE, MEDIA_URL } from './config'
 import { t } from './i18n'
 import { onProfiles } from './nostr'
-import { openLogin, showIdentity } from './login'
+import { chooseIdentity, showIdentity } from './login'
 import { signer } from './signer'
 import { captureWindow, mountStudio, type StudioOptions } from './studio'
 import { $, LAMP_FACE, setRoom } from './ui'
@@ -72,7 +72,7 @@ export function mountHome(root: HTMLElement): () => void {
       renderIdentity()
     }
     const renderIdentity = () =>
-      showIdentity(identity, { anonymous: t.anonymousIdentity, named: t.identityOf, leaveTo: 'login' }, changeSigner)
+      showIdentity(identity, { anonymous: t.anonymousIdentity, named: t.identityOf }, changeSigner)
     renderIdentity()
     const stopProfiles = onProfiles(renderIdentity)
 
@@ -82,7 +82,7 @@ export function mountHome(root: HTMLElement): () => void {
       if (needsLogin(allowed) || allowed === false) {
         capturing = false
         void showAccess()
-        if (needsLogin(allowed)) openLogin(changeSigner)
+        if (needsLogin(allowed)) chooseIdentity(changeSigner)
         return
       }
       const source = new FormData(form).get('source') as StudioOptions['source']

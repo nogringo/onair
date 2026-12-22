@@ -20,18 +20,21 @@ export interface Signer {
   sign(template: EventTemplate): Promise<VerifiedEvent>
 }
 
-interface BunkerSession {
-  clientKey: string
-  pointer: BunkerPointer
-  pubkey: string
-}
+type Account =
+  | { kind: 'extension'; pubkey: string }
+  | { kind: 'key'; pubkey: string; secretKey: string }
+  | { kind: 'bunker'; pubkey: string; clientKey: string; pointer: BunkerPointer }
+
+export type SavedAccount = Pick<Account, 'kind' | 'pubkey'>
 
 export class InvalidInput extends Error {}
 
 const ANONYMOUS_KEY = 'onair:secret-key'
-const IMPORTED_KEY = 'onair:imported-key'
-const BUNKER = 'onair:bunker'
-const MODE = 'onair:signer'
+const ACCOUNTS = 'onair:accounts'
+const CURRENT = 'onair:account'
+const LEGACY_MODE = 'onair:signer'
+const LEGACY_KEY = 'onair:imported-key'
+const LEGACY_BUNKER = 'onair:bunker'
 
 // NIP-98 for the WHIP request, the live event, the chat.
 const PERMS = [27235, LIVE_KIND, CHAT_KIND].map((kind) => `sign_event:${kind}`)
@@ -43,15 +46,34 @@ export function signer(): Signer {
   return (current ??= keySigner(anonymousKey(), 'anonymous'))
 }
 
+export function accounts(): SavedAccount[] {
+  return load().map(({ kind, pubkey }) => ({ kind, pubkey }))
+}
+
 export function useLocalSigner(): Signer {
-  return set(keySigner(anonymousKey(), 'anonymous'))
+  localStorage.removeItem(CURRENT)
+  closeBunker()
+  return (current = keySigner(anonymousKey(), 'anonymous'))
+}
+
+export async function switchTo(pubkey: string): Promise<Signer> {
+  const account = load().find((a) => a.pubkey === pubkey)
+  if (!account) throw new Error('Unknown account')
+  if (account.kind === 'extension') return useExtensionSigner()
+  localStorage.setItem(CURRENT, pubkey)
+  return open(account)
+}
+
+// Logging out of the signer in use falls back to the anonymous identity.
+export function forget(pubkey: string) {
+  save(load().filter((a) => a.pubkey !== pubkey))
+  if (current?.kind !== 'anonymous' && current?.pubkey === pubkey) useLocalSigner()
 }
 
 export async function useExtensionSigner(): Promise<Signer> {
   const nostr = window.nostr
   if (!nostr) throw new Error('No NIP-07 extension')
-  const pubkey = await nostr.getPublicKey()
-  return set({ pubkey, kind: 'extension', sign: (template) => nostr.signEvent(template) })
+  return activate({ kind: 'extension', pubkey: await nostr.getPublicKey() })
 }
 
 export function usePrivateKey(nsec: string): Signer {
@@ -63,9 +85,7 @@ export function usePrivateKey(nsec: string): Signer {
   } catch {
     throw new InvalidInput()
   }
-  set(keySigner(secretKey, 'key'))
-  localStorage.setItem(IMPORTED_KEY, bytesToHex(secretKey))
-  return current!
+  return activate({ kind: 'key', pubkey: getPublicKey(secretKey), secretKey: bytesToHex(secretKey) })
 }
 
 // Takes a bunker:// URL or a NIP-05 address that publishes one.
@@ -102,20 +122,24 @@ export function nostrConnect(abort: AbortSignal): { uri: string; signer: Promise
 
 export async function restoreSigner(): Promise<Signer> {
   try {
-    switch (localStorage.getItem(MODE)) {
-      case 'extension':
-        if (await extensionAvailable()) return await useExtensionSigner()
-        break
-      case 'key':
-        return (current = keySigner(hexToBytes(localStorage.getItem(IMPORTED_KEY) ?? ''), 'key'))
-      case 'bunker': {
-        const session = JSON.parse(localStorage.getItem(BUNKER) ?? '') as BunkerSession
-        const remote = BunkerSigner.fromBunker(hexToBytes(session.clientKey), session.pointer, { pool, onauth: openAuth })
-        bunker = remote
-        return (current = { pubkey: session.pubkey, kind: 'bunker', sign: (template) => remote.signEvent(template) })
-      }
-    }
+    if (localStorage.getItem(LEGACY_MODE)) return await restoreLegacy()
+    const account = load().find((a) => a.pubkey === localStorage.getItem(CURRENT))
+    if (account?.kind === 'extension') {
+      if (await extensionAvailable()) return await useExtensionSigner()
+    } else if (account) return open(account)
   } catch {}
+  return signer()
+}
+
+// Before accounts, the one signer in use was kept under these keys.
+async function restoreLegacy(): Promise<Signer> {
+  const mode = localStorage.getItem(LEGACY_MODE)
+  const key = localStorage.getItem(LEGACY_KEY)
+  const session = localStorage.getItem(LEGACY_BUNKER)
+  ;[LEGACY_MODE, LEGACY_KEY, LEGACY_BUNKER].forEach((item) => localStorage.removeItem(item))
+  if (mode === 'key' && key) return activate({ kind: 'key', pubkey: getPublicKey(hexToBytes(key)), secretKey: key })
+  if (mode === 'bunker' && session) return activate({ kind: 'bunker', ...JSON.parse(session) })
+  if (mode === 'extension' && (await extensionAvailable())) return useExtensionSigner()
   return signer()
 }
 
@@ -134,21 +158,51 @@ async function adopt(remote: BunkerSigner, clientKey: Uint8Array): Promise<Signe
     void remote.close()
     throw e
   }
-  set({ pubkey, kind: 'bunker', sign: (template) => remote.signEvent(template) })
-  bunker = remote
-  const session: BunkerSession = { clientKey: bytesToHex(clientKey), pointer: { ...remote.bp, secret: null }, pubkey }
-  localStorage.setItem(BUNKER, JSON.stringify(session))
-  return current!
+  return activate({ kind: 'bunker', pubkey, clientKey: bytesToHex(clientKey), pointer: { ...remote.bp, secret: null } }, remote)
 }
 
-function set(next: Signer): Signer {
+// One account per pubkey, and one for the extension, which signs with whatever key it holds now.
+function activate(account: Account, remote?: BunkerSigner): Signer {
+  const list = load().filter((a) => !(a.kind === 'extension' && account.kind === 'extension' && a.pubkey !== account.pubkey))
+  const index = list.findIndex((a) => a.pubkey === account.pubkey)
+  if (index < 0) list.push(account)
+  else list[index] = account
+  save(list)
+  localStorage.setItem(CURRENT, account.pubkey)
+  return open(account, remote)
+}
+
+function open(account: Account, remote?: BunkerSigner): Signer {
+  closeBunker()
+  const { pubkey } = account
+  switch (account.kind) {
+    case 'key':
+      return (current = keySigner(hexToBytes(account.secretKey), 'key'))
+    case 'extension':
+      return (current = { pubkey, kind: 'extension', sign: async (template) => window.nostr!.signEvent(template) })
+    case 'bunker': {
+      const signer = (bunker = remote ?? BunkerSigner.fromBunker(hexToBytes(account.clientKey), account.pointer, { pool, onauth: openAuth }))
+      return (current = { pubkey, kind: 'bunker', sign: (template) => signer.signEvent(template) })
+    }
+  }
+}
+
+function closeBunker() {
   void bunker?.close()
   bunker = undefined
-  localStorage.removeItem(IMPORTED_KEY)
-  localStorage.removeItem(BUNKER)
-  if (next.kind === 'anonymous') localStorage.removeItem(MODE)
-  else localStorage.setItem(MODE, next.kind)
-  return (current = next)
+}
+
+function load(): Account[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(ACCOUNTS) ?? '[]')
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
+function save(list: Account[]) {
+  localStorage.setItem(ACCOUNTS, JSON.stringify(list))
 }
 
 function openAuth(url: string) {

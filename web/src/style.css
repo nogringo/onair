@@ -489,6 +489,68 @@ button.lamp:is(:hover, :focus-visible):not(:disabled, .is-on) .lamp-text {
   text-underline-offset: 0.15em;
 }
 
+.accounts {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1.25rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.account-pick {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  justify-items: start;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid rgb(35 31 41 / 0.25);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.55);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-pick:hover {
+  border-color: rgb(35 31 41 / 0.6);
+}
+
+.account-pick[aria-current='true'] {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  background: #fff;
+}
+
+.account-name {
+  max-width: 100%;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-method {
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.account-out {
+  flex: none;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.accounts-add {
+  width: 100%;
+}
+
 /* Studio and viewer */
 
 .studio {

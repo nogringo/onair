@@ -1,11 +1,14 @@
 import { renderSVG } from 'uqr'
 import { t } from './i18n'
-import { displayName } from './nostr'
+import { displayName, onProfiles } from './nostr'
 import {
   InvalidInput,
+  accounts,
   extensionAvailable,
+  forget,
   nostrConnect,
   signer,
+  switchTo,
   useBunker,
   useExtensionSigner,
   useLocalSigner,
@@ -13,40 +16,130 @@ import {
 } from './signer'
 import { $, copyText } from './ui'
 
-interface IdentityOptions {
+interface IdentityTexts {
   anonymous: string
   named: (name: string) => string
-  leaveTo: 'login' | 'anonymous'
 }
 
-// Fills `target` with who signs here, and a button to log in, change keys or go back to the anonymous identity.
-export function showIdentity(target: HTMLElement, options: IdentityOptions, changed: () => void) {
+// Fills `target` with who signs here, and a button to log in or change identity.
+export function showIdentity(target: HTMLElement, texts: IdentityTexts, changed: () => void) {
   const me = signer()
   const text = document.createElement('span')
+  text.textContent = me.kind === 'anonymous' ? texts.anonymous : texts.named(displayName(me.pubkey))
   const action = document.createElement('button')
   action.type = 'button'
   action.className = 'link'
-  if (me.kind === 'anonymous') {
-    text.textContent = options.anonymous
-    action.textContent = t.logIn
-    action.addEventListener('click', () => openLogin(changed))
-  } else if (options.leaveTo === 'login') {
-    text.textContent = options.named(displayName(me.pubkey))
-    action.textContent = t.changeIdentity
-    action.addEventListener('click', () => openLogin(changed))
-  } else {
-    text.textContent = options.named(displayName(me.pubkey))
-    action.textContent = t.useAnonymous
-    action.addEventListener('click', () => {
-      useLocalSigner()
-      changed()
-    })
-  }
+  action.textContent = accounts().length ? t.changeIdentity : t.logIn
+  action.addEventListener('click', () => chooseIdentity(changed))
   target.replaceChildren(text, action)
 }
 
+// The saved accounts when there are any, the login dialog otherwise.
+export function chooseIdentity(changed: () => void) {
+  if (accounts().length) openAccounts(changed)
+  else openLogin(changed)
+}
+
+function openAccounts(changed: () => void) {
+  const dialog = document.createElement('dialog')
+  dialog.className = 'login'
+  dialog.setAttribute('aria-labelledby', 'accounts-title')
+  dialog.innerHTML = `
+    <div class="login-head">
+      <h2 id="accounts-title">${t.changeIdentity}</h2>
+      <button type="button" class="login-close" aria-label="${t.close}">×</button>
+    </div>
+    <ul class="accounts"></ul>
+    <button type="button" class="button accounts-add">${t.addIdentity}</button>
+    <p class="login-error" role="alert" hidden></p>`
+
+  const list = $(dialog, '.accounts')
+  const error = $(dialog, '.login-error')
+  const methods = { extension: t.nostrExtension, bunker: t.remoteSigner, key: t.privateKey }
+
+  const choose = async (pick: () => unknown) => {
+    error.hidden = true
+    try {
+      await pick()
+      dialog.close()
+      changed()
+    } catch {
+      error.textContent = window.nostr ? t.extensionNoKey : t.extensionMissing
+      error.hidden = false
+    }
+  }
+
+  const row = (name: string, method: string, inUse: boolean, pick: () => unknown, logOut?: () => void) => {
+    const item = document.createElement('li')
+    item.className = 'account'
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'account-pick'
+    if (inUse) button.setAttribute('aria-current', 'true')
+    const label = document.createElement('span')
+    label.className = 'account-name'
+    label.textContent = name
+    const detail = document.createElement('span')
+    detail.className = 'account-method'
+    detail.textContent = method
+    button.append(label, detail)
+    button.addEventListener('click', () => (inUse ? dialog.close() : choose(pick)))
+    item.append(button)
+    if (logOut) {
+      const out = document.createElement('button')
+      out.type = 'button'
+      out.className = 'link account-out'
+      out.textContent = t.logOut
+      out.setAttribute('aria-label', t.logOutOf(name))
+      out.addEventListener('click', logOut)
+      item.append(out)
+    }
+    return item
+  }
+
+  const render = () => {
+    const me = signer()
+    const rows = accounts().map((account) => {
+      const inUse = me.kind !== 'anonymous' && me.pubkey === account.pubkey
+      const item = row(displayName(account.pubkey), methods[account.kind], inUse, () => switchTo(account.pubkey), () => {
+        forget(account.pubkey)
+        render()
+        $(list, '.account-pick').focus()
+        if (inUse) changed()
+      })
+      item.dataset.pubkey = account.pubkey
+      return item
+    })
+    rows.push(row(t.anonymousName, t.keptInBrowser, me.kind === 'anonymous', useLocalSigner))
+    list.replaceChildren(...rows)
+  }
+  render()
+
+  // Renames in place, so that a focused row keeps the focus.
+  const stopProfiles = onProfiles(() => {
+    list.querySelectorAll<HTMLElement>('.account[data-pubkey]').forEach((item) => {
+      const name = displayName(item.dataset.pubkey!)
+      $(item, '.account-name').textContent = name
+      $(item, '.account-out').setAttribute('aria-label', t.logOutOf(name))
+    })
+  })
+
+  dialog.addEventListener('close', () => {
+    stopProfiles()
+    dialog.remove()
+  })
+  $(dialog, '.login-close').addEventListener('click', () => dialog.close())
+  $(dialog, '.accounts-add').addEventListener('click', () => {
+    dialog.close()
+    openLogin(changed)
+  })
+
+  document.body.append(dialog)
+  dialog.showModal()
+}
+
 // `changed` runs once another identity is in place, even if the dialog was closed meanwhile.
-export function openLogin(changed: () => void) {
+function openLogin(changed: () => void) {
   const dialog = document.createElement('dialog')
   dialog.className = 'login'
   dialog.setAttribute('aria-labelledby', 'login-title')

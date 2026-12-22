@@ -12,7 +12,7 @@ The page shows a single lamp. Pressing it asks for the camera (or a screen), sen
   - a NIP-46 remote signer, through a `nostrconnect://` QR code or link for a signer app, or a `bunker://` address to paste
   - a pasted `nsec`, which stays in `localStorage` like the anonymous key
 
-  With a remote signer, the site asks permission to sign kinds 27235, 30311 and 1311. The choice survives a reload, and going back to the anonymous identity forgets the `nsec` or the remote signer session.
+  With a remote signer, the site asks permission to sign kinds 27235, 30311 and 1311. Each key logged in this way stays in the browser as an account, one per pubkey (and one for the extension, which signs with whatever key it holds). "Change identity" lists them with the anonymous identity, passes from one to another without logging in again, and logs out of one, which forgets its `nsec` or its remote signer session. The identity in use survives a reload.
 - Streaming: only keys on the allowlist can go live. The streamer goes live as themselves, and the live event also goes to the write relays of their NIP-65 list. For a key that is not on the list, the lamp stays off and the page says why.
 - Sharing a screen: "Switch window" passes to another window without stopping the live. When the shared window closes, or the browser's sharing stops, the live goes on: viewers see a "Back in a moment" screen until the streamer picks another window or ends the live. Before the live is on air, it stops instead.
 - Zaps: the chat of a live also shows its zaps.

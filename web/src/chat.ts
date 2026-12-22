@@ -41,7 +41,7 @@ export function mountChat(container: HTMLElement, { address, relays, host, empty
   const renderIdentity = () => {
     if (!identity) return
     identityLine.hidden = false
-    showIdentity(identityLine, { anonymous: t.chatAnonymous, named: t.chatAs, leaveTo: 'anonymous' }, () => {
+    showIdentity(identityLine, { anonymous: t.chatAnonymous, named: t.chatAs }, () => {
       error.hidden = true
       renderIdentity()
     })
