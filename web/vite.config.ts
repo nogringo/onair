@@ -2,6 +2,7 @@
 import { defineConfig, loadEnv } from 'vite'
 
 const mediamtx = process.env.MEDIAMTX_HOST ?? '127.0.0.1'
+const auth = process.env.AUTH_SERVICE ?? 'http://127.0.0.1:8080'
 
 export default defineConfig(({ mode }) => {
   checkMediaUrl(loadEnv(mode, process.cwd()).VITE_MEDIA_URL)
@@ -12,9 +13,9 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '^/live/.+/whip(/.*)?$': { target: `http://${mediamtx}:8889` },
         '/live/': { target: `http://${mediamtx}:8888` },
-        '/allowed/': { target: 'http://127.0.0.1:8080' },
-        '/thumbs/': { target: 'http://127.0.0.1:8080' },
-        '/ended/': { target: 'http://127.0.0.1:8080' },
+        '/allowed/': { target: auth },
+        '/thumbs/': { target: auth },
+        '/ended/': { target: auth },
       },
     },
     test: { environment: 'happy-dom' },
