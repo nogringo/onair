@@ -1,3 +1,5 @@
+name: onair
+
 services:
   mediamtx:
     image: bluenviron/mediamtx:1.23.0
