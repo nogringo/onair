@@ -20,6 +20,7 @@ services:
     restart: unless-stopped
     environment:
       ALLOWLIST: ${ALLOWLIST:-}
+      EXTRA_KEYS: ${EXTRA_KEYS:-}
       MEDIAMTX_API: http://mediamtx:9997
 
   # Caddy, with the site built into its image.

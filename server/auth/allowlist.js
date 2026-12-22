@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { decode } from 'nostr-tools/nip19'
 
 export const DEFAULT_ALLOWLIST = 'https://raw.githubusercontent.com/nogringo/nostr-allowlist/main/pubkeys.txt'
 
@@ -8,13 +9,36 @@ export function parseKeys(text) {
   return new Set(text.split('\n').map((line) => line.trim()).filter((line) => KEY.test(line)))
 }
 
-// Keys read from a URL or a file. Holds no key until a first read works, then keeps the last good one.
+// Hex keys or npubs, separated by commas or spaces. Logs and skips anything else.
+export function parseExtraKeys(text = '') {
+  const keys = new Set()
+  for (const entry of text.split(/[\s,]+/).filter(Boolean)) {
+    const key = KEY.test(entry) ? entry : npubKey(entry)
+    if (key) keys.add(key)
+    else console.error(`EXTRA_KEYS: "${entry}" is not a hex key or an npub`)
+  }
+  return keys
+}
+
+function npubKey(entry) {
+  try {
+    const { type, data } = decode(entry)
+    return type === 'npub' ? data : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Keys read from a URL or a file, plus `extra` keys that are always allowed. Holds no key from the source
+// until a first read works, then keeps the last good one. `size` counts the keys read from the source.
 export class Allowlist {
   #keys = new Set()
+  #extra
   #etag
 
-  constructor(source) {
+  constructor(source, extra = new Set()) {
     this.source = source
+    this.#extra = extra
   }
 
   get size() {
@@ -22,7 +46,7 @@ export class Allowlist {
   }
 
   has(pubkey) {
-    return this.#keys.has(pubkey)
+    return this.#extra.has(pubkey) || this.#keys.has(pubkey)
   }
 
   async refresh() {
