@@ -13,6 +13,7 @@ browser --WHIP + NIP-98 token--> Caddy --> MediaMTX --HLS--> viewers (this site,
    +--kind 30311, kind 1311--> relays
 ```
 
+- Language: French or English, the first of the two in the browser's language list, English when neither is there. The texts live in `web/src/i18n.ts`.
 - Identity: by default, an anonymous key generated in the browser and kept in `localStorage`. With a NIP-07 extension, the person streams as themselves, and the live event also goes to the write relays of their NIP-65 list.
 - Each live gets the path `live/<pubkey>/<d>`. The browser signs a NIP-98 event (kind 27235) for the WHIP URL and sends it as `Authorization: Bearer <base64>`. MediaMTX asks the auth service, which accepts a publish only if the token is valid, less than 60 seconds old, made for that exact URL, and signed by the pubkey in the path. Anyone can read.
 - Video leaves the browser as H.264 (forced in the SDP offer, since HLS has no VP8) and audio as Opus. MediaMTX remuxes them, without transcoding, into Low-Latency HLS: viewers are about one second behind.

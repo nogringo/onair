@@ -1,4 +1,5 @@
 import type { Event } from 'nostr-tools/pure'
+import { t } from './i18n'
 import { CHAT_KIND, chatTemplate, displayName, onProfiles, pool, publish } from './nostr'
 import { signer } from './signer'
 import { $ } from './ui'
@@ -12,13 +13,13 @@ interface ChatOptions {
 
 export function mountChat(container: HTMLElement, { address, relays, host, emptyText }: ChatOptions): () => void {
   container.innerHTML = `
-    <h2 class="chat-heading">Discussion</h2>
+    <h2 class="chat-heading">${t.chat}</h2>
     <ol class="chat-log"></ol>
     <p class="chat-empty"></p>
     <form class="chat-form">
-      <label class="visually-hidden" for="chat-input">Message</label>
-      <input id="chat-input" name="message" autocomplete="off" maxlength="500" placeholder="Écrire un message" required>
-      <button type="submit" class="button">Envoyer</button>
+      <label class="visually-hidden" for="chat-input">${t.messageLabel}</label>
+      <input id="chat-input" name="message" autocomplete="off" maxlength="500" placeholder="${t.writeMessage}" required>
+      <button type="submit" class="button">${t.send}</button>
     </form>
     <p class="chat-error" role="alert" hidden></p>`
 
@@ -81,12 +82,12 @@ export function mountChat(container: HTMLElement, { address, relays, host, empty
       try {
         event = await signer().sign(chatTemplate(address, content, relays[0]))
       } catch {
-        throw new Error("Message non envoyé : l'extension a refusé de le signer.")
+        throw new Error(t.messageNotSigned)
       }
       try {
         await publish(relays, event)
       } catch {
-        throw new Error("Message non envoyé : aucun relais ne l'a accepté. Réessaie dans un instant.")
+        throw new Error(t.messageNotPublished)
       }
       add(event)
       input.value = ''

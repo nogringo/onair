@@ -2,9 +2,12 @@ import '@fontsource-variable/big-shoulders/opsz.css'
 import '@fontsource-variable/schibsted-grotesk/wght.css'
 import './style.css'
 import { mountHome } from './home'
+import { lang } from './i18n'
 import { restoreSigner } from './signer'
 import { $ } from './ui'
 import { mountWatch } from './watch'
+
+document.documentElement.lang = lang
 
 const app = $(document, '#app')
 let unmount = () => {}

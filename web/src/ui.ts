@@ -1,3 +1,5 @@
+import { t } from './i18n'
+
 export function $<T extends Element = HTMLElement>(root: ParentNode, selector: string): T {
   const element = root.querySelector<T>(selector)
   if (!element) throw new Error(`Missing ${selector}`)
@@ -21,9 +23,9 @@ export async function copyText(button: HTMLButtonElement, text: string) {
   const label = button.textContent
   try {
     await navigator.clipboard.writeText(text)
-    button.textContent = 'Copié'
+    button.textContent = t.copied
   } catch {
-    button.textContent = 'Copie impossible'
+    button.textContent = t.copyFailed
   }
   setTimeout(() => (button.textContent = label), 2000)
 }

@@ -1,6 +1,7 @@
 import * as nip19 from 'nostr-tools/nip19'
 import type { Event } from 'nostr-tools/pure'
 import { mountChat } from './chat'
+import { t } from './i18n'
 import { RELAYS } from './config'
 import { LIVE_KIND, addressOf, displayName, onProfiles, parseLive, pool, unique, type Live } from './nostr'
 import { playHls } from './player'
@@ -21,8 +22,8 @@ export function mountWatch(root: HTMLElement, naddr: string): () => void {
   } catch {
     root.innerHTML = `
       <section class="missing">
-        <p>Ce lien ne mène pas à un live Nostr.</p>
-        <a class="button" href="#">Passer en direct toi aussi</a>
+        <p>${t.notALive}</p>
+        <a class="button" href="#">${t.goLiveToo}</a>
       </section>`
     return () => {}
   }
@@ -36,14 +37,14 @@ export function mountWatch(root: HTMLElement, naddr: string): () => void {
       </header>
       <div class="stage">
         <video class="stage-video" controls playsinline></video>
-        <div class="stage-overlay"><p class="stage-status" role="status">Recherche du live sur les relais...</p></div>
-        <button type="button" class="button unmute" hidden>Activer le son</button>
+        <div class="stage-overlay"><p class="stage-status" role="status">${t.searchingLive}</p></div>
+        <button type="button" class="button unmute" hidden>${t.unmute}</button>
       </div>
       <div class="controls">
-        <a class="button" href="#">Passer en direct toi aussi</a>
-        <a class="share-elsewhere" target="_blank" rel="noopener">Voir sur zap.stream</a>
+        <a class="button" href="#">${t.goLiveToo}</a>
+        <a class="share-elsewhere" target="_blank" rel="noopener">${t.seeOnZapStream}</a>
       </div>
-      <aside class="chat" aria-label="Discussion"></aside>
+      <aside class="chat" aria-label="${t.chat}"></aside>
     </section>`
 
   const title = $(root, '.bar-title')
@@ -67,7 +68,7 @@ export function mountWatch(root: HTMLElement, naddr: string): () => void {
     status.textContent = text ?? ''
   }
 
-  const showHost = () => (host.textContent = `par ${displayName(pointer.pubkey)}`)
+  const showHost = () => (host.textContent = t.byHost(displayName(pointer.pubkey)))
   showHost()
   const stopProfiles = onProfiles(showHost)
 
@@ -76,7 +77,7 @@ export function mountWatch(root: HTMLElement, naddr: string): () => void {
       address,
       relays: unique(live?.relays.slice(0, 4) ?? [], relays),
       host: pointer.pubkey,
-      emptyText: "Personne n'a encore écrit. Dis bonjour.",
+      emptyText: t.nobodyWrote,
     })
   }
 
@@ -94,15 +95,15 @@ export function mountWatch(root: HTMLElement, naddr: string): () => void {
     if (live.status === 'live' && live.streaming) {
       if (playing?.url === live.streaming) return
       stopPlayer()
-      setStatus('Connexion au flux...')
-      const onRetry = () => setStatus('Le flux ne répond pas. Nouvelle tentative...')
+      setStatus(t.connectingStream)
+      const onRetry = () => setStatus(t.streamRetry)
       playing = { url: live.streaming, stop: playHls(video, live.streaming, { onPlaying, onRetry }) }
     } else if (live.status === 'live') {
       stopPlayer()
-      setStatus("Ce live n'indique pas d'adresse de flux.")
+      setStatus(t.noStreamUrl)
     } else {
       stopPlayer()
-      setStatus(live.status === 'planned' ? "Ce live n'a pas encore commencé." : 'Ce live est terminé.')
+      setStatus(live.status === 'planned' ? t.notStarted : t.ended)
     }
   }
 
@@ -130,8 +131,8 @@ export function mountWatch(root: HTMLElement, naddr: string): () => void {
 
   const notFound = window.setTimeout(() => {
     if (latest) return
-    title.textContent = 'Live introuvable'
-    setStatus("Aucun relais n'a ce live. Le lien est peut-être incomplet, ou le live a été supprimé.")
+    title.textContent = t.liveNotFound
+    setStatus(t.liveNotFoundDetail)
     startChat()
   }, NOT_FOUND_AFTER_MS)
 

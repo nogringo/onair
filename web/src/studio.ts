@@ -1,5 +1,6 @@
 import { getToken } from 'nostr-tools/nip98'
 import { mountChat } from './chat'
+import { t } from './i18n'
 import { MEDIA_URL, REFRESH_EVERY_MS, RELAYS } from './config'
 import { addressOf, liveTemplate, naddrOf, now, publish, unique, writeRelays, type Live } from './nostr'
 import { signer } from './signer'
@@ -14,22 +15,15 @@ export interface StudioOptions {
 
 class StudioError extends Error {}
 
-const WHIP_MESSAGES: Record<WhipError['reason'], string> = {
-  refused: "Le serveur vidéo a refusé la diffusion. Vérifie que l'heure de ton appareil est juste, puis réessaie.",
-  unreachable: 'Le serveur vidéo ne répond pas. Réessaie dans un instant.',
-  'no-h264': 'Ce navigateur ne sait pas encoder la vidéo en H.264. Essaie avec une version récente de Chrome, Firefox ou Safari.',
-  'no-connection': "La connexion vidéo n'a pas pu s'établir. Un pare-feu bloque peut-être le flux : essaie depuis un autre réseau.",
-}
-
 export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (notice?: string) => void): () => void {
   setRoom('studio')
   root.innerHTML = `
     <section class="studio">
       <header class="bar">
         <div class="lamp lamp--small is-on" aria-hidden="true">${LAMP_FACE}</div>
-        <label class="visually-hidden" for="live-title">Titre du live</label>
+        <label class="visually-hidden" for="live-title">${t.liveTitleLabel}</label>
         <input id="live-title" class="bar-title" maxlength="120" autocomplete="off">
-        <span class="bar-clock" aria-label="Durée du live">00:00:00</span>
+        <span class="bar-clock" aria-label="${t.liveDuration}">00:00:00</span>
       </header>
       <div class="stage">
         <video class="stage-video" autoplay muted playsinline></video>
@@ -37,20 +31,20 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
       </div>
       <div class="controls">
         <div class="controls-devices">
-          <button type="button" class="button" data-toggle="audio" aria-pressed="false">Couper le micro</button>
-          <button type="button" class="button" data-toggle="video" aria-pressed="false">Couper l'image</button>
+          <button type="button" class="button" data-toggle="audio" aria-pressed="false">${t.muteMic}</button>
+          <button type="button" class="button" data-toggle="video" aria-pressed="false">${t.hideVideo}</button>
         </div>
         <div class="share" hidden>
-          <label for="share-link">Lien à partager</label>
+          <label for="share-link">${t.shareLink}</label>
           <div class="share-row">
             <input id="share-link" readonly>
-            <button type="button" class="button" data-copy>Copier</button>
+            <button type="button" class="button" data-copy>${t.copy}</button>
           </div>
-          <a class="share-elsewhere" target="_blank" rel="noopener">Voir sur zap.stream</a>
+          <a class="share-elsewhere" target="_blank" rel="noopener">${t.seeOnZapStream}</a>
         </div>
-        <button type="button" class="button button--end" data-end disabled>Terminer le live</button>
+        <button type="button" class="button button--end" data-end disabled>${t.endLive}</button>
       </div>
-      <aside class="chat" aria-label="Discussion"></aside>
+      <aside class="chat" aria-label="${t.chat}"></aside>
     </section>`
 
   const video = $<HTMLVideoElement>(root, '.stage-video')
@@ -103,35 +97,35 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
 
   const start = async () => {
     try {
-      setStatus('Connexion au serveur vidéo...')
+      setStatus(t.connectingServer)
       let token: string
       try {
         token = await getToken(`${MEDIA_URL}/${path}/whip`, 'POST', (t) => me.sign(t))
       } catch {
-        throw new StudioError("L'extension a refusé de signer. Accepte sa demande pour passer en direct.")
+        throw new StudioError(t.extensionRefusedSign)
       }
       await whip.publish(stream, token)
       if (ended) return
 
-      setStatus('Préparation du flux...')
+      setStatus(t.preparingStream)
       await waitForPlaylist(playlist, 20000)
       if (ended) return
 
-      setStatus('Annonce sur Nostr...')
+      setStatus(t.announcing)
       const relays = unique(RELAYS, me.viaExtension ? await writeRelays(me.pubkey) : [])
       live = { pubkey: me.pubkey, d, title: currentTitle(), streaming: playlist, starts: now(), status: 'live', relays }
       try {
         await announce()
       } catch {
         live = undefined
-        throw new StudioError("Aucun relais Nostr n'a accepté l'annonce du live. Réessaie dans un instant.")
+        throw new StudioError(t.noRelayAccepted)
       }
       if (ended) return
       onAir(live)
     } catch (e) {
       if (ended) return
       const message =
-        e instanceof WhipError ? WHIP_MESSAGES[e.reason] : e instanceof StudioError ? e.message : "Le live n'a pas pu démarrer."
+        e instanceof WhipError ? t.whip[e.reason] : e instanceof StudioError ? e.message : t.liveFailed
       teardown()
       exit(message)
     }
@@ -149,7 +143,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
       address: addressOf(current.pubkey, current.d),
       relays: current.relays,
       host: current.pubkey,
-      emptyText: 'Les messages des spectateurs arriveront ici.',
+      emptyText: t.viewersWillWrite,
     })
 
     const startedAt = current.starts!
@@ -159,7 +153,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     refreshTimer = window.setInterval(() => announce().catch(() => {}), REFRESH_EVERY_MS)
   }
 
-  const currentTitle = () => titleInput.value.trim() || 'Live sur Nostr'
+  const currentTitle = () => titleInput.value.trim() || t.defaultTitle
 
   const teardown = () => {
     ended = true
@@ -183,7 +177,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     lamp.classList.remove('is-on')
     clock.textContent = formatClock(duration)
     controls.hidden = true
-    setStatus('Fin du live...')
+    setStatus(t.ending)
     await announce({ status: 'ended', ends: now() }).catch(() => {})
     showEnded(duration, reason)
   }
@@ -191,7 +185,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   const showEnded = (duration: number, reason?: string) => {
     overlay.hidden = false
     overlay.classList.add('is-ended')
-    status.textContent = `Live terminé après ${formatClock(duration)}.`
+    status.textContent = t.endedAfter(formatClock(duration))
     if (reason) {
       const detail = document.createElement('p')
       detail.className = 'stage-detail'
@@ -201,7 +195,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     const again = document.createElement('button')
     again.type = 'button'
     again.className = 'button button--end'
-    again.textContent = 'Repasser en direct'
+    again.textContent = t.goLiveAgain
     again.addEventListener('click', () => {
       unmountChat()
       exit()
@@ -239,15 +233,15 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
       const off = button.getAttribute('aria-pressed') !== 'true'
       tracks.forEach((t) => (t.enabled = !off))
       button.setAttribute('aria-pressed', String(off))
-      if (kind === 'audio') button.textContent = off ? 'Rétablir le micro' : 'Couper le micro'
-      else button.textContent = off ? "Rétablir l'image" : "Couper l'image"
+      if (kind === 'audio') button.textContent = off ? t.unmuteMic : t.muteMic
+      else button.textContent = off ? t.showVideo : t.hideVideo
     })
   }
 
   stream.getVideoTracks()[0]?.addEventListener('ended', () =>
-    end(options.source === 'screen' ? "Le partage d'écran s'est arrêté." : "La caméra s'est déconnectée."),
+    end(options.source === 'screen' ? t.screenShareStopped : t.cameraDisconnected),
   )
-  whip.onConnectionLost(() => end('La connexion au serveur vidéo a été perdue.'))
+  whip.onConnectionLost(() => end(t.connectionLost))
   endButton.addEventListener('click', () => end())
   $<HTMLButtonElement>(root, '[data-copy]').addEventListener('click', (e) =>
     copyText(e.currentTarget as HTMLButtonElement, shareInput.value),

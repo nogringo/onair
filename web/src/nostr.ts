@@ -2,6 +2,7 @@ import { SimplePool } from 'nostr-tools/pool'
 import * as nip19 from 'nostr-tools/nip19'
 import type { Event, EventTemplate, VerifiedEvent } from 'nostr-tools/pure'
 import { PROFILE_RELAYS, RELAYS } from './config'
+import { t } from './i18n'
 
 export const pool = new SimplePool()
 
@@ -55,7 +56,7 @@ export function parseLive(event: Event): Live {
   return {
     pubkey: event.pubkey,
     d: tag('d')?.[1] ?? '',
-    title: tag('title')?.[1] || 'Live sans titre',
+    title: tag('title')?.[1] || t.untitled,
     streaming: tag('streaming')?.[1],
     recording: tag('recording')?.[1],
     starts: number('starts'),

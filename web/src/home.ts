@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { displayName, onProfiles } from './nostr'
 import { extensionAvailable, signer, useExtensionSigner, useLocalSigner } from './signer'
 import { mountStudio, type StudioOptions } from './studio'
@@ -13,19 +14,19 @@ export function mountHome(root: HTMLElement): () => void {
     document.title = 'On Air'
     target.innerHTML = `
       <section class="home">
-        <button type="button" class="lamp" aria-label="ON AIR : passer en direct" aria-describedby="home-hint">${LAMP_FACE}</button>
-        <p class="home-hint" id="home-hint">Appuie sur la lampe pour passer en direct sur Nostr.</p>
+        <button type="button" class="lamp" aria-label="${t.lampLabel}" aria-describedby="home-hint">${LAMP_FACE}</button>
+        <p class="home-hint" id="home-hint">${t.homeHint}</p>
         <p class="home-notice" role="alert" hidden></p>
         <form class="home-options">
           <label class="field">
-            <span>Titre</span>
-            <input name="title" maxlength="120" autocomplete="off" placeholder="Live sur Nostr">
+            <span>${t.titleLabel}</span>
+            <input name="title" maxlength="120" autocomplete="off" placeholder="${t.defaultTitle}">
           </label>
           <fieldset class="field source">
-            <legend>Diffuser</legend>
+            <legend>${t.sourceLegend}</legend>
             <div class="source-options">
-              <label><input type="radio" name="source" value="camera" checked> ma caméra</label>
-              <label><input type="radio" name="source" value="screen"> mon écran</label>
+              <label><input type="radio" name="source" value="camera" checked> ${t.sourceCamera}</label>
+              <label><input type="radio" name="source" value="screen"> ${t.sourceScreen}</label>
             </div>
           </fieldset>
         </form>
@@ -55,21 +56,21 @@ export function mountHome(root: HTMLElement): () => void {
       action.type = 'button'
       action.className = 'link'
       if (me.viaExtension) {
-        text.textContent = `Tu diffuses en tant que ${displayName(me.pubkey)}. `
-        action.textContent = "Utiliser l'identité anonyme"
+        text.textContent = t.streamingAs(displayName(me.pubkey))
+        action.textContent = t.useAnonymous
         action.addEventListener('click', () => {
           useLocalSigner()
           void renderIdentity()
         })
       } else {
-        text.textContent = 'Tu diffuses sous une identité anonyme, gardée dans ce navigateur. '
-        action.textContent = 'Utiliser mon extension Nostr'
+        text.textContent = t.streamingAnonymously
+        action.textContent = t.useExtension
         action.addEventListener('click', async () => {
           try {
             await useExtensionSigner()
             showNotice()
           } catch {
-            showNotice("L'extension n'a pas donné ta clé publique. Accepte sa demande, ou garde l'identité anonyme.")
+            showNotice(t.extensionNoKey)
           }
           void renderIdentity()
         })
@@ -87,19 +88,19 @@ export function mountHome(root: HTMLElement): () => void {
       showNotice()
       lamp.disabled = true
       lamp.classList.add('is-on')
-      hint.textContent = source === 'camera' ? 'Autorise la caméra et le micro.' : "Choisis l'écran ou la fenêtre à diffuser."
+      hint.textContent = source === 'camera' ? t.allowCamera : t.pickScreen
 
       const result = await capture(source)
       if (typeof result === 'string' || !result) {
         lamp.disabled = false
         lamp.classList.remove('is-on')
-        hint.textContent = 'Appuie sur la lampe pour passer en direct sur Nostr.'
+        hint.textContent = t.homeHint
         showNotice(result || undefined)
         return
       }
 
       stopProfiles()
-      unmountView = mountStudio(target, { title: title || 'Live sur Nostr', stream: result, source }, (message) => {
+      unmountView = mountStudio(target, { title: title || t.defaultTitle, stream: result, source }, (message) => {
         unmountView = renderHome(target, message)
       })
     })
@@ -112,7 +113,7 @@ export function mountHome(root: HTMLElement): () => void {
 
 // Returns the stream, an error to show, or nothing when the person cancelled.
 async function capture(source: StudioOptions['source']): Promise<MediaStream | string | undefined> {
-  if (!navigator.mediaDevices) return 'Ce navigateur ne donne pas accès à la caméra sur cette page. Ouvre le site en https.'
+  if (!navigator.mediaDevices) return t.needsHttps
   try {
     if (source === 'camera') {
       const video = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }
@@ -132,10 +133,10 @@ async function capture(source: StudioOptions['source']): Promise<MediaStream | s
     const name = (e as DOMException).name
     if (source === 'screen' && name === 'NotAllowedError') return undefined
     if (name === 'NotAllowedError')
-      return "L'accès à la caméra est bloqué. Autorise-le dans les réglages du navigateur, puis appuie à nouveau sur la lampe."
+      return t.cameraBlocked
     if (name === 'NotFoundError' || name === 'OverconstrainedError')
-      return 'Aucune caméra trouvée. Branche-en une, ou diffuse ton écran.'
-    if (name === 'NotReadableError') return 'La caméra est déjà utilisée par une autre application.'
-    return "La capture n'a pas pu démarrer."
+      return t.noCamera
+    if (name === 'NotReadableError') return t.cameraBusy
+    return t.captureFailed
   }
 }
