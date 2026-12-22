@@ -1,4 +1,5 @@
 import { STREAM_PATH, authorize, isEnding, validToken } from './authorize.js'
+import { livePathOf, previewPage } from './preview.js'
 
 const MAX_JSON_BODY = 64 * 1024
 export const MAX_THUMBNAIL = 256 * 1024
@@ -6,6 +7,7 @@ const ALLOWED_PATH = /^\/allowed\/([0-9a-f]{64})$/
 const THUMBNAIL_PATH = /^\/thumbs\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})\.jpg$/
 const ENDING_PATH = /^\/ended\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})$/
 const VIEWERS_PATH = /^\/viewers\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})$/
+const SHARED_PATH = /^\/(naddr1[0-9a-z]+)$/
 // Called by MediaMTX's runOnUnavailable hook. Caddy does not route it: only the stack's network reaches it.
 const STOPPED_PATH = /^\/stopped\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})$/
 const CORS = { 'Access-Control-Allow-Origin': '*' }
@@ -33,6 +35,9 @@ export function createHandler({ allowlist, thumbnails, endings, publish, viewers
 
     const watched = VIEWERS_PATH.exec(pathname)?.[1]
     if (watched) return handleViewers(req, res, watched)
+
+    const shared = SHARED_PATH.exec(pathname)?.[1]
+    if (shared) return handleShared(req, res, shared)
 
     const stopped = STOPPED_PATH.exec(pathname)?.[1]
     if (stopped && req.method === 'POST') {
@@ -107,6 +112,21 @@ export function createHandler({ allowlist, thumbnails, endings, publish, viewers
     const known = endings.get(path)
     if (!known || known.created_at < event.created_at) endings.put(path, event)
     res.writeHead(204, CORS).end()
+  }
+
+  function handleShared(req, res, naddr) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405, { Allow: 'GET' }).end()
+    // The ended event sent ahead has the live's title and picture, and goes away when the stream stops.
+    const page = previewPage(naddr, endings.get(livePathOf(naddr)))
+    res
+      .writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Length': Buffer.byteLength(page),
+        'Cache-Control': 'no-store',
+        'Content-Security-Policy': "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        'X-Content-Type-Options': 'nosniff',
+      })
+      .end(req.method === 'HEAD' ? undefined : page)
   }
 
   async function handleViewers(req, res, path) {

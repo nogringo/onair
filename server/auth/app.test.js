@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { naddrEncode } from 'nostr-tools/nip19'
 import { getToken } from 'nostr-tools/nip98'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { MAX_THUMBNAIL, createHandler } from './app.js'
@@ -106,8 +107,8 @@ test('answers 502 when MediaMTX cannot count the viewers', async (t) => {
 
 const live = `live/${pubkey}/abc123`
 
-function ending({ key = sk, d = 'abc123', status = 'ended', created_at = 1000 } = {}) {
-  const tags = [['d', d], ['status', status], ['relays', 'wss://relay.example']]
+function ending({ key = sk, d = 'abc123', status = 'ended', created_at = 1000, extra = [] } = {}) {
+  const tags = [['d', d], ['status', status], ['relays', 'wss://relay.example'], ...extra]
   return finalizeEvent({ kind: 30311, created_at, content: '', tags }, key)
 }
 
@@ -147,3 +148,51 @@ test('refuses an event that does not end this live, or comes from a key off the 
   assert.equal((await sendEnding(await start(t, { allowed: [] }), ending())).status, 400)
 })
 
+const naddr = naddrEncode({ kind: 30311, pubkey, identifier: 'abc123', relays: ['wss://relay.example'] })
+const image = `https://onair.example/thumbs/${live}.jpg?v=1`
+
+test('gives link previews the title and picture of a live while it is on', async (t) => {
+  const base = await start(t)
+  await sendEnding(base, ending({ extra: [['title', 'Speedrun'], ['image', image]] }))
+  const response = await fetch(`${base}/${naddr}`)
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8')
+  const page = await response.text()
+  assert.ok(page.includes('<meta property="og:title" content="Speedrun" />'))
+  assert.ok(page.includes(`<meta property="og:image" content="${image}" />`))
+  assert.ok(page.includes('content="summary_large_image"'))
+  assert.ok(page.includes(`content="0; url=/#${naddr}"`))
+
+  await stop(base)
+  const after = await (await fetch(`${base}/${naddr}`)).text()
+  assert.ok(!after.includes('Speedrun') && !after.includes('og:image'))
+  assert.ok(after.includes(`content="0; url=/#${naddr}"`))
+})
+
+test('escapes what the streamer wrote in a link preview', async (t) => {
+  const base = await start(t)
+  const title = `"><script>alert('1')</script>&`
+  await sendEnding(base, ending({ extra: [['title', title], ['image', 'javascript:alert(1)']] }))
+  const response = await fetch(`${base}/${naddr}`)
+  const page = await response.text()
+  assert.ok(!page.includes('<script'))
+  assert.ok(page.includes('&quot;&gt;&lt;script&gt;alert(&#39;1&#39;)&lt;/script&gt;&amp;'))
+  assert.ok(!page.includes('og:image'))
+  assert.match(response.headers.get('content-security-policy'), /default-src 'none'/)
+})
+
+test('sends any other naddr on to the site, and nothing else', async (t) => {
+  const base = await start(t)
+  await sendEnding(base, ending({ extra: [['title', 'Speedrun']] }))
+  const article = naddrEncode({ kind: 30023, pubkey, identifier: 'abc123' })
+  for (const other of [article, 'naddr1broken']) {
+    const page = await (await fetch(`${base}/${other}`)).text()
+    assert.ok(page.includes(`url=/#${other}`))
+    assert.ok(!page.includes('Speedrun'))
+  }
+  assert.equal((await fetch(`${base}/naddr1%22%3E`)).status, 404)
+  assert.equal((await fetch(`${base}/${naddr}`, { method: 'POST' })).status, 405)
+  const head = await fetch(`${base}/${naddr}`, { method: 'HEAD' })
+  assert.equal(head.status, 200)
+  assert.equal(await head.text(), '')
+})

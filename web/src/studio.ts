@@ -3,7 +3,7 @@ import type { VerifiedEvent } from 'nostr-tools/pure'
 import { mountChat } from './chat'
 import { t } from './i18n'
 import { COUNT_VIEWERS_EVERY_MS, MEDIA_URL, REFRESH_EVERY_MS, RELAYS } from './config'
-import { addressOf, increasingTimestamps, liveTemplate, naddrOf, now, publish, unique, writeRelays, type Live } from './nostr'
+import { addressOf, increasingTimestamps, liveTemplate, liveUrl, naddrOf, now, publish, unique, writeRelays, type Live } from './nostr'
 import { signer } from './signer'
 import type { SoundMix } from './sound'
 import { $, LAMP_FACE, copyText, formatClock, setRoom } from './ui'
@@ -207,7 +207,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     overlay.hidden = true
     endButton.textContent = t.endLive
     const naddr = naddrOf(current.pubkey, current.d, current.relays)
-    shareInput.value = `${location.origin}${location.pathname}#${naddr}`
+    shareInput.value = liveUrl(naddr)
     $<HTMLAnchorElement>(share, '.share-elsewhere').href = `https://zap.stream/${naddr}`
     share.hidden = false
 

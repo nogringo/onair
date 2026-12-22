@@ -2,7 +2,7 @@
 
 Go live on Nostr from a browser, in one click. It runs at https://onair.uid.ovh.
 
-The page shows a single lamp. Pressing it asks for the camera (or a screen), sends the stream to a MediaMTX server over WebRTC, and publishes a [NIP-53](https://github.com/nostr-protocol/nips/blob/master/53.md) live event (kind 30311) that points to the HLS version of the stream. The live then shows up in the Nostr clients that list live streams, such as zap.stream or Amethyst, and on the site itself at `/#naddr1...`, with its chat (kind 1311).
+The page shows a single lamp. Pressing it asks for the camera (or a screen), sends the stream to a MediaMTX server over WebRTC, and publishes a [NIP-53](https://github.com/nostr-protocol/nips/blob/master/53.md) live event (kind 30311) that points to the HLS version of the stream. The live then shows up in the Nostr clients that list live streams, such as zap.stream or Amethyst, and on the site itself at `/naddr1...`, with its chat (kind 1311).
 
 ## Using it
 
@@ -22,7 +22,7 @@ The page shows a single lamp. Pressing it asks for the camera (or a screen), sen
 ## How it works
 
 ```
-streamer's browser --WHIP, /allowed, /thumbs, /ended, /viewers--> Caddy <--HLS, thumbnails-- viewers
+streamer's browser --WHIP, /allowed, /thumbs, /ended, /viewers--> Caddy <--HLS, thumbnails, /naddr1...-- viewers
    |                                                              |  |
    |                                                              |  +--> MediaMTX
    |                                                              |          |  asks before each publish,
@@ -43,6 +43,7 @@ streamer's browser --WHIP, /allowed, /thumbs, /ended, /viewers--> Caddy <--HLS, 
 - Viewers: MediaMTX gives each HLS player a session of its own, which closes after 30 seconds without a request, whichever client plays the stream. Once a minute, the page asks `GET /viewers/live/<pubkey>/<d>`, and the auth service counts the sessions of that path through MediaMTX's control API. When the number changes, the page publishes the live event again with it in `current_participants`, a tag it leaves out of an ended event. The API is not public: Caddy does not route it, and MediaMTX asks the auth service about each call, which accepts only a password it draws at random when it starts.
 - Zaps: the chat shows a zap receipt (kind 9735) of the live only once checked as NIP-57 asks: signed by the `nostrPubkey` of the host's LNURL server, found from the `lud16` or `lud06` of their profile, and for the amount the zap request asked.
 - Thumbnail: when the live starts and with each 10 minute update, the page sends a 640 pixel wide JPEG frame of its video to `PUT /thumbs/live/<pubkey>/<d>.jpg`, with a NIP-98 token for that URL, and puts its URL in the event's `image` tag, so that lists of lives show it. The auth service keeps the last frame of each live in memory, for a day and 200 lives at most.
+- Link previews: chat apps and social networks fetch a shared link without running the page, and never see what follows a `#`. The link of a live is thus `/naddr1...`, where the auth service answers with a small page that holds the live's title and thumbnail in Open Graph tags, taken from the ended event it keeps, and sends browsers on to `/#naddr1...`. The site then puts `/naddr1...` back in the address bar, so that copying it works too. Links with a `#` still open the live, with the site's generic preview.
 
 ## Layout
 
@@ -60,7 +61,7 @@ cd server/auth && npm install && npm start
 # MediaMTX, using the local auth service and the machine's own IPs
 AUTH_SERVICE=http://127.0.0.1:8080 MTX_AUTHHTTPADDRESS=http://127.0.0.1:8080/auth MTX_WEBRTCIPSFROMINTERFACES=yes mediamtx server/mediamtx.yml
 
-# The site, on port 5173 (Vite proxies /live to MediaMTX, /allowed, /thumbs, /ended and /viewers to the auth service)
+# The site, on port 5173 (Vite proxies /live to MediaMTX, /allowed, /thumbs, /ended, /viewers and /naddr1... to the auth service)
 cd web && npm install && npm run dev
 ```
 
@@ -79,7 +80,7 @@ cd server && cp .env.example .env   # then set DOMAIN and PUBLIC_IP
 docker compose up -d --build
 ```
 
-Caddy serves the site, built into its image, and sends `/live/...` to MediaMTX (WHIP to port 8889, HLS to port 8888), `/allowed/...`, `/thumbs/...`, `/ended/...` and `/viewers/...` to the auth service. The site keeps keys in `localStorage`, so Caddy also sends a `Content-Security-Policy` that lets it run only its own scripts. After an update of the code, `docker compose up -d --build` builds the images again. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's origin, such as `https://media.example.com`. The media server cannot sit under a path: the auth service checks the path of each NIP-98 token from the root, and MediaMTX answers WHIP with a session URL from the root too, so the build stops on a `VITE_MEDIA_URL` that has a path.
+Caddy serves the site, built into its image, and sends `/live/...` to MediaMTX (WHIP to port 8889, HLS to port 8888), `/allowed/...`, `/thumbs/...`, `/ended/...`, `/viewers/...` and `/naddr1...` to the auth service. The site keeps keys in `localStorage`, so Caddy also sends a `Content-Security-Policy` that lets it run only its own scripts. After an update of the code, `docker compose up -d --build` builds the images again. To host the site somewhere else as static files, build it with `VITE_MEDIA_URL` set to the media server's origin, such as `https://media.example.com`: links to lives then keep the `#`, and have no preview of their own. The media server cannot sit under a path: the auth service checks the path of each NIP-98 token from the root, and MediaMTX answers WHIP with a session URL from the root too, so the build stops on a `VITE_MEDIA_URL` that has a path.
 
 ### Behind an existing reverse proxy
 
@@ -129,6 +130,7 @@ With a list of your own, also change `ALLOWLIST_PAGE` in `web/src/config.ts`: it
 - Few phone browsers have a NIP-07 extension: on a phone, streaming goes through a NIP-46 signer app, or a pasted `nsec`.
 - Nothing is recorded: MediaMTX only relays the stream.
 - Thumbnails and ended events live in the auth service's memory, so a restart loses them. A live gets them back with its next update, up to 10 minutes later. If its page disappears before then, nothing ends it, and it stays listed for up to an hour.
+- The preview of a link has the live's title and thumbnail only while the live is on. Once it ends, a link nobody shared before gets a generic one.
 - The sound of a shared window depends on the browser and the system. When they offer none, or the streamer does not tick it in the browser's dialog, only the microphone goes on air.
 - Without headphones, the microphone may pick up the game from the speakers, on top of its shared sound.
 - Audio stays Opus in the HLS output, since MediaMTX does not transcode. A player that cannot decode Opus in fMP4 would need a transcoded rendition.

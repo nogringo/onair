@@ -1,7 +1,7 @@
 import { SimplePool } from 'nostr-tools/pool'
 import * as nip19 from 'nostr-tools/nip19'
 import type { Event, EventTemplate, VerifiedEvent } from 'nostr-tools/pure'
-import { PROFILE_RELAYS, RELAYS } from './config'
+import { MEDIA_URL, PROFILE_RELAYS, RELAYS } from './config'
 import { t } from './i18n'
 
 export const pool = new SimplePool()
@@ -93,6 +93,11 @@ export const addressOf = (pubkey: string, d: string) => `${LIVE_KIND}:${pubkey}:
 
 export const naddrOf = (pubkey: string, d: string, relays: string[]) =>
   nip19.naddrEncode({ kind: LIVE_KIND, pubkey, identifier: d, relays: relays.slice(0, 3) })
+
+// Link previews never see what follows a #, so the server answers at /naddr1... with the live's title and picture.
+// A site hosted apart from it, as static files, has only the #.
+export const liveUrl = (naddr: string) =>
+  MEDIA_URL === location.origin ? `${location.origin}/${naddr}` : `${location.origin}${location.pathname}#${naddr}`
 
 export function chatTemplate(address: string, content: string, relay = ''): EventTemplate {
   return { kind: CHAT_KIND, created_at: now(), tags: [['a', address, relay, 'root']], content }

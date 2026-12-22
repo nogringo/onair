@@ -3,7 +3,7 @@ import type { Event } from 'nostr-tools/pure'
 import { mountChat } from './chat'
 import { t } from './i18n'
 import { RELAYS } from './config'
-import { LIVE_KIND, addressOf, displayName, hostOf, isNewer, onProfiles, parseLive, pool, unique, type Live } from './nostr'
+import { LIVE_KIND, addressOf, displayName, hostOf, isNewer, liveUrl, onProfiles, parseLive, pool, unique, type Live } from './nostr'
 import { playHls } from './player'
 import { $, LAMP_FACE, setRoom } from './ui'
 
@@ -20,10 +20,12 @@ export function mountWatch(root: HTMLElement, naddr: string): () => void {
     root.innerHTML = `
       <section class="missing">
         <p>${t.notALive}</p>
-        <a class="button" href="#">${t.goLiveToo}</a>
+        <a class="button" href="./">${t.goLiveToo}</a>
       </section>`
     return () => {}
   }
+  // So that copying the address bar shares the link with a preview.
+  history.replaceState(null, '', liveUrl(naddr))
 
   root.innerHTML = `
     <section class="studio watch">
@@ -38,7 +40,7 @@ export function mountWatch(root: HTMLElement, naddr: string): () => void {
         <button type="button" class="button unmute" hidden>${t.unmute}</button>
       </div>
       <div class="controls">
-        <a class="button" href="#">${t.goLiveToo}</a>
+        <a class="button" href="./">${t.goLiveToo}</a>
         <a class="share-elsewhere" target="_blank" rel="noopener">${t.seeOnZapStream}</a>
       </div>
       <aside class="chat" aria-label="${t.chat}"></aside>

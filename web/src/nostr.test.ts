@@ -1,7 +1,7 @@
 import * as nip19 from 'nostr-tools/nip19'
 import { finalizeEvent, generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
-import { expect, test } from 'vitest'
-import { LIVE_KIND, hostOf, increasingTimestamps, isNewer, liveTemplate, naddrOf, now, parseLive, type Live } from './nostr'
+import { expect, test, vi } from 'vitest'
+import { LIVE_KIND, hostOf, increasingTimestamps, isNewer, liveTemplate, liveUrl, naddrOf, now, parseLive, type Live } from './nostr'
 
 const sk = generateSecretKey()
 const pubkey = getPublicKey(sk)
@@ -63,4 +63,14 @@ test('an naddr names at most three relays', () => {
   const decoded = nip19.decode(naddrOf(pubkey, 'abc123', relays))
   expect(decoded.type).toBe('naddr')
   expect(decoded.data).toEqual({ kind: LIVE_KIND, pubkey, identifier: 'abc123', relays: relays.slice(0, 3) })
+})
+
+test('a live is shared at an address the server sees, or after a # when the site is hosted apart', async () => {
+  expect(liveUrl('naddr1abc')).toBe(`${location.origin}/naddr1abc`)
+
+  vi.stubEnv('VITE_MEDIA_URL', 'https://media.example')
+  vi.resetModules()
+  const apart = await import('./nostr')
+  vi.unstubAllEnvs()
+  expect(apart.liveUrl('naddr1abc')).toBe(`${location.origin}/#naddr1abc`)
 })

@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => {
         '/thumbs/': { target: auth },
         '/ended/': { target: auth },
         '/viewers/': { target: auth },
+        '/naddr1': { target: auth },
       },
     },
     test: { environment: 'happy-dom' },
