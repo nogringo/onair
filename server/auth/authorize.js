@@ -30,6 +30,16 @@ export function validToken(token, { pubkey, method, path }, now = Math.floor(Dat
   }
 }
 
+// A kind 30311 event that ends the live at `path`, signed by the owner of the path.
+export function isEnding(event, path) {
+  const [, owner, d] = /^live\/([0-9a-f]{64})\/(.+)$/.exec(path) ?? []
+  if (!owner || !Array.isArray(event?.tags)) return false
+  const tag = (name) => event.tags.find((t) => Array.isArray(t) && t[0] === name)?.[1]
+  return (
+    event.kind === 30311 && event.pubkey === owner && tag('d') === d && tag('status') === 'ended' && verifyEvent(event)
+  )
+}
+
 function decodeToken(token) {
   if (!token) return null
   try {

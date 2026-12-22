@@ -71,6 +71,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   const whip = new WhipPublisher(`${MEDIA_URL}/${path}/whip`)
   const playlist = `${MEDIA_URL}/${path}/index.m3u8`
   const thumbnailUrl = `${MEDIA_URL}/thumbs/${path}.jpg`
+  const endedUrl = `${MEDIA_URL}/ended/${path}`
 
   let live: Omit<Live, 'createdAt'> | undefined
   let ended = false
@@ -78,7 +79,6 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   let clockTimer: number | undefined
   let refreshTimer: number | undefined
 
-  // An extension or a remote signer cannot sign while the tab closes: keep the ended event signed ahead.
   const signsHere = me.kind === 'anonymous' || me.kind === 'key'
   let parting: VerifiedEvent | undefined
 
@@ -89,15 +89,25 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     return me.sign(template)
   }
 
+  // Signed ahead: a closing tab cannot wait for a remote signer, and the server publishes it if the page dies.
+  const prepareEnd = (current: Omit<Live, 'createdAt'>) =>
+    signLive({ ...current, status: 'ended', ends: now() })
+      .then((signed) => {
+        if (parting && signed.created_at <= parting.created_at) return
+        parting = signed
+        return fetch(endedUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(signed),
+        })
+      })
+      .catch(() => {})
+
   const announce = async (update: Partial<Live> = {}) => {
     if (!live) return
     const current = (live = { ...live, ...update })
     const event = await signLive(current)
-    if (!signsHere && current.status === 'live') {
-      signLive({ ...current, status: 'ended', ends: now() }).then((signed) => {
-        if (!parting || signed.created_at > parting.created_at) parting = signed
-      }, () => {})
-    }
+    if (current.status === 'live') void prepareEnd(current)
     await publish(current.relays, event)
   }
 

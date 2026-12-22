@@ -4,16 +4,17 @@ import { createServer } from 'node:http'
 import { getToken } from 'nostr-tools/nip98'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { MAX_THUMBNAIL, createHandler } from './app.js'
-import { Thumbnails } from './thumbnails.js'
+import { Latest } from './latest.js'
 
 const sk = generateSecretKey()
 const pubkey = getPublicKey(sk)
 const path = `/thumbs/live/${pubkey}/abc123.jpg`
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])
 
-async function start(t, allowed = [pubkey]) {
+async function start(t, { allowed = [pubkey], published = [] } = {}) {
   const allowlist = { size: allowed.length, has: (key) => allowed.includes(key) }
-  const server = createServer(createHandler(allowlist, new Thumbnails()))
+  const publish = async (event) => published.push(event)
+  const server = createServer(createHandler({ allowlist, thumbnails: new Latest(), endings: new Latest(), publish }))
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   t.after(() => server.close())
   t.mock.method(console, 'log', () => {})
@@ -44,7 +45,7 @@ test('refuses a thumbnail from someone else, for another method, or from a key o
   assert.equal((await put(base, { method: 'POST' })).status, 401)
   assert.equal((await fetch(`${base}${path}`, { method: 'PUT', body: jpeg })).status, 401)
 
-  const closed = await start(t, [])
+  const closed = await start(t, { allowed: [] })
   assert.equal((await put(closed)).status, 401)
 })
 
@@ -60,7 +61,7 @@ test('answers which keys may stream', async (t) => {
   const base = await start(t)
   assert.deepEqual(await (await fetch(`${base}/allowed/${pubkey}`)).json(), { allowed: true })
   assert.deepEqual(await (await fetch(`${base}/allowed/${'b'.repeat(64)}`)).json(), { allowed: false })
-  assert.equal((await fetch(`${await start(t, [])}/allowed/${pubkey}`)).status, 503)
+  assert.equal((await fetch(`${await start(t, { allowed: [] })}/allowed/${pubkey}`)).status, 503)
 })
 
 test('answers MediaMTX on /auth', async (t) => {
@@ -70,3 +71,47 @@ test('answers MediaMTX on /auth', async (t) => {
   assert.equal((await ask({ action: 'read', protocol: 'webrtc', path: `live/${pubkey}/abc123` })).status, 401)
   assert.equal((await fetch(`${base}/auth`)).status, 404)
 })
+
+const live = `live/${pubkey}/abc123`
+
+function ending({ key = sk, d = 'abc123', status = 'ended', created_at = 1000 } = {}) {
+  const tags = [['d', d], ['status', status], ['relays', 'wss://relay.example']]
+  return finalizeEvent({ kind: 30311, created_at, content: '', tags }, key)
+}
+
+const sendEnding = (base, body) =>
+  fetch(`${base}/ended/${live}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+const stop = (base) => fetch(`${base}/stopped/${live}`, { method: 'POST' })
+
+test('publishes the ended event a page left once its stream stops, and only once', async (t) => {
+  const published = []
+  const base = await start(t, { published })
+  const event = ending()
+  assert.equal((await sendEnding(base, event)).status, 204)
+  assert.equal(published.length, 0)
+  assert.equal((await stop(base)).status, 204)
+  assert.deepEqual(published.map((e) => e.id), [event.id])
+  assert.equal((await stop(base)).status, 204)
+  assert.equal(published.length, 1)
+})
+
+test('keeps the newest ended event of a live', async (t) => {
+  const published = []
+  const base = await start(t, { published })
+  const newer = ending({ created_at: 2000 })
+  await sendEnding(base, newer)
+  await sendEnding(base, ending({ created_at: 1000 }))
+  await stop(base)
+  assert.deepEqual(published.map((e) => e.id), [newer.id])
+})
+
+test('refuses an event that does not end this live, or comes from a key off the list', async (t) => {
+  const base = await start(t)
+  assert.equal((await sendEnding(base, ending({ key: generateSecretKey() }))).status, 400)
+  assert.equal((await sendEnding(base, ending({ d: 'other' }))).status, 400)
+  assert.equal((await sendEnding(base, ending({ status: 'live' }))).status, 400)
+  assert.equal((await sendEnding(base, { ...ending(), content: 'forged' })).status, 400)
+  assert.equal((await sendEnding(base, null)).status, 400)
+  assert.equal((await sendEnding(await start(t, { allowed: [] }), ending())).status, 400)
+})
+

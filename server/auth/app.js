@@ -1,13 +1,16 @@
-import { STREAM_PATH, authorize, validToken } from './authorize.js'
+import { STREAM_PATH, authorize, isEnding, validToken } from './authorize.js'
 
-const MAX_AUTH_BODY = 64 * 1024
+const MAX_JSON_BODY = 64 * 1024
 export const MAX_THUMBNAIL = 256 * 1024
 const ALLOWED_PATH = /^\/allowed\/([0-9a-f]{64})$/
 const THUMBNAIL_PATH = /^\/thumbs\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})\.jpg$/
+const ENDING_PATH = /^\/ended\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})$/
+// Called by MediaMTX's runOnUnavailable hook. Caddy does not route it: only the stack's network reaches it.
+const STOPPED_PATH = /^\/stopped\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})$/
 const CORS = { 'Access-Control-Allow-Origin': '*' }
 
-// `allowlist` needs `size` and `has(pubkey)`.
-export function createHandler(allowlist, thumbnails) {
+// `allowlist` needs `size` and `has(pubkey)`, and `publish(event)` sends an event to the live's relays.
+export function createHandler({ allowlist, thumbnails, endings, publish }) {
   return async (req, res) => {
     const { pathname } = new URL(req.url ?? '/', 'http://localhost')
 
@@ -23,13 +26,25 @@ export function createHandler(allowlist, thumbnails) {
     const thumbnail = THUMBNAIL_PATH.exec(pathname)?.[1]
     if (thumbnail) return handleThumbnail(req, res, thumbnail, pathname)
 
+    const ending = ENDING_PATH.exec(pathname)?.[1]
+    if (ending) return handleEnding(req, res, ending)
+
+    const stopped = STOPPED_PATH.exec(pathname)?.[1]
+    if (stopped && req.method === 'POST') {
+      const event = endings.get(stopped)
+      endings.delete(stopped)
+      if (event) {
+        publish(event).then(
+          (count) => console.log(`ended "${stopped}" on ${count} relays`),
+          (e) => console.error(`could not end "${stopped}": ${e.message}`),
+        )
+      }
+      return res.writeHead(204).end()
+    }
+
     if (req.method !== 'POST' || pathname !== '/auth') return res.writeHead(404).end()
 
-    const body = await readBody(req, MAX_AUTH_BODY)
-    let request = {}
-    try {
-      request = JSON.parse(body?.toString('utf8') ?? '')
-    } catch {}
+    const request = (await readJson(req)) ?? {}
 
     const allowed = authorize(request, (pubkey) => allowlist.has(pubkey))
     if (!allowed && request.action === 'publish') {
@@ -39,17 +54,7 @@ export function createHandler(allowlist, thumbnails) {
   }
 
   async function handleThumbnail(req, res, path, pathname) {
-    if (req.method === 'OPTIONS') {
-      res
-        .writeHead(204, {
-          ...CORS,
-          'Access-Control-Allow-Methods': 'GET, PUT',
-          'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-          'Access-Control-Max-Age': '86400',
-        })
-        .end()
-      return
-    }
+    if (req.method === 'OPTIONS') return preflight(res, 'GET, PUT')
 
     if (req.method === 'GET' || req.method === 'HEAD') {
       const image = thumbnails.get(path)
@@ -82,6 +87,39 @@ export function createHandler(allowlist, thumbnails) {
     if (!isJpeg(image)) return res.writeHead(415, CORS).end()
     thumbnails.put(path, image)
     res.writeHead(204, CORS).end()
+  }
+
+  // The page sends the ended event of its live ahead of time, to publish if the stream stops without it.
+  async function handleEnding(req, res, path) {
+    if (req.method === 'OPTIONS') return preflight(res, 'PUT')
+    if (req.method !== 'PUT') return res.writeHead(405, { ...CORS, Allow: 'PUT' }).end()
+
+    const event = await readJson(req)
+    if (!isEnding(event, path) || !allowlist.has(event.pubkey)) return res.writeHead(400, CORS).end()
+    const known = endings.get(path)
+    if (!known || known.created_at < event.created_at) endings.put(path, event)
+    res.writeHead(204, CORS).end()
+  }
+}
+
+function preflight(res, methods) {
+  res
+    .writeHead(204, {
+      ...CORS,
+      'Access-Control-Allow-Methods': methods,
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      'Access-Control-Max-Age': '86400',
+    })
+    .end()
+}
+
+// Undefined when the body is too large or is not JSON.
+async function readJson(req) {
+  const body = await readBody(req, MAX_JSON_BODY)
+  try {
+    return JSON.parse(body?.toString('utf8') ?? '')
+  } catch {
+    return undefined
   }
 }
 

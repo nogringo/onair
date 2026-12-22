@@ -36,4 +36,6 @@ webrtcIPsFromInterfaces: false
 webrtcAdditionalHosts: []
 
 paths:
-  "~^live/[0-9a-f]{64}/[A-Za-z0-9_-]{1,64}$": {}
+  "~^live/[0-9a-f]{64}/[A-Za-z0-9_-]{1,64}$":
+    # The auth service publishes the ended event the page left, for when the page could not.
+    runOnUnavailable: curl -fsS -X POST $AUTH_SERVICE/stopped/$MTX_PATH
