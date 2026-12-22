@@ -13,24 +13,29 @@ import {
 } from './signer'
 import { $, copyText } from './ui'
 
-interface IdentityTexts {
+interface IdentityOptions {
   anonymous: string
   named: (name: string) => string
+  leaveTo: 'login' | 'anonymous'
 }
 
-// Fills `target` with who signs here, and a button to log in or to go back to the anonymous identity.
-export function showIdentity(target: HTMLElement, texts: IdentityTexts, changed: () => void) {
+// Fills `target` with who signs here, and a button to log in, change keys or go back to the anonymous identity.
+export function showIdentity(target: HTMLElement, options: IdentityOptions, changed: () => void) {
   const me = signer()
   const text = document.createElement('span')
   const action = document.createElement('button')
   action.type = 'button'
   action.className = 'link'
   if (me.kind === 'anonymous') {
-    text.textContent = texts.anonymous
+    text.textContent = options.anonymous
     action.textContent = t.logIn
     action.addEventListener('click', () => openLogin(changed))
+  } else if (options.leaveTo === 'login') {
+    text.textContent = options.named(displayName(me.pubkey))
+    action.textContent = t.changeIdentity
+    action.addEventListener('click', () => openLogin(changed))
   } else {
-    text.textContent = texts.named(displayName(me.pubkey))
+    text.textContent = options.named(displayName(me.pubkey))
     action.textContent = t.useAnonymous
     action.addEventListener('click', () => {
       useLocalSigner()

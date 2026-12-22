@@ -72,7 +72,7 @@ export function mountHome(root: HTMLElement): () => void {
       renderIdentity()
     }
     const renderIdentity = () =>
-      showIdentity(identity, { anonymous: t.anonymousIdentity, named: t.identityOf }, changeSigner)
+      showIdentity(identity, { anonymous: t.anonymousIdentity, named: t.identityOf, leaveTo: 'login' }, changeSigner)
     renderIdentity()
     const stopProfiles = onProfiles(renderIdentity)
 
