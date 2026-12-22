@@ -338,6 +338,17 @@ button.lamp:is(:hover, :focus-visible):not(:disabled, .is-on) .lamp-text {
   color: var(--ink-soft);
 }
 
+.home-source {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+}
+
+.home-source a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
 .link {
   padding: 0;
   border: 0;

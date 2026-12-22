@@ -21,3 +21,5 @@ export const REFRESH_EVERY_MS = 10 * 60 * 1000
 export const COUNT_VIEWERS_EVERY_MS = 60 * 1000
 
 export const ALLOWLIST_PAGE = 'https://github.com/nogringo/nostr-allowlist'
+
+export const SOURCE_CODE_PAGE = 'https://github.com/nogringo/onair'

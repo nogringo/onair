@@ -1,4 +1,4 @@
-import { ALLOWLIST_PAGE, MEDIA_URL } from './config'
+import { ALLOWLIST_PAGE, MEDIA_URL, SOURCE_CODE_PAGE } from './config'
 import { t } from './i18n'
 import { onProfiles } from './nostr'
 import { chooseIdentity, showIdentity } from './login'
@@ -33,6 +33,7 @@ export function mountHome(root: HTMLElement): () => void {
           </fieldset>
         </form>
         <p class="identity"></p>
+        <p class="home-source"><a href="${SOURCE_CODE_PAGE}" target="_blank" rel="noopener">${t.sourceCode}</a></p>
       </section>`
 
     const lamp = $<HTMLButtonElement>(target, '.lamp')
