@@ -7,6 +7,7 @@ export class WhipError extends Error {
 }
 
 const VIDEO_BITRATE = 2_500_000
+const MUSIC_BITRATE = 128_000
 
 export class WhipPublisher {
   private readonly pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle' })
@@ -27,12 +28,15 @@ export class WhipPublisher {
     await this.pc.setLocalDescription(await this.pc.createOffer())
     await iceGathered(this.pc, 2000)
 
+    const music = stream.getAudioTracks().some((t) => t.contentHint === 'music')
+    const offer = this.pc.localDescription!.sdp
     let response: Response
     try {
       response = await fetch(this.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/sdp', Authorization: `Bearer ${token}` },
-        body: this.pc.localDescription!.sdp,
+        // MediaMTX reads the number of channels for HLS in the offer.
+        body: music ? withOpus(offer, 'sprop-stereo=1') : offer,
       })
     } catch {
       throw new WhipError('unreachable')
@@ -42,7 +46,10 @@ export class WhipPublisher {
 
     const location = response.headers.get('Location')
     if (location) this.resource = new URL(location, this.endpoint).href
-    await this.pc.setRemoteDescription({ type: 'answer', sdp: await response.text() })
+    const answer = await response.text()
+    // Browsers encode Opus in mono, at a voice bitrate, unless the answer asks for more.
+    const sdp = music ? withOpus(answer, `stereo=1;maxaveragebitrate=${MUSIC_BITRATE}`) : answer
+    await this.pc.setRemoteDescription({ type: 'answer', sdp })
     await connected(this.pc, 15000)
     await this.capVideoBitrate()
   }
@@ -73,6 +80,11 @@ export class WhipPublisher {
     parameters.degradationPreference = 'maintain-resolution'
     await sender.setParameters(parameters).catch(() => {})
   }
+}
+
+export function withOpus(sdp: string, parameters: string): string {
+  const opus = sdp.match(/^a=rtpmap:(\d+) opus\//im)?.[1]
+  return sdp.replace(new RegExp(`^a=fmtp:${opus} .*`, 'm'), `$&;${parameters}`)
 }
 
 function preferH264(transceiver: RTCRtpTransceiver) {

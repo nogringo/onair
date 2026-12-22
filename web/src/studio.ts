@@ -5,12 +5,15 @@ import { t } from './i18n'
 import { COUNT_VIEWERS_EVERY_MS, MEDIA_URL, REFRESH_EVERY_MS, RELAYS } from './config'
 import { addressOf, increasingTimestamps, liveTemplate, naddrOf, now, publish, unique, writeRelays, type Live } from './nostr'
 import { signer } from './signer'
+import type { SoundMix } from './sound'
 import { $, LAMP_FACE, copyText, formatClock, setRoom } from './ui'
 import { WhipError, WhipPublisher } from './whip'
 
 export interface StudioOptions {
   title: string
   stream: MediaStream
+  // Screen only: the microphone and the window's sound, behind the stream's audio track.
+  mix?: SoundMix
   source: 'camera' | 'screen'
 }
 
@@ -68,7 +71,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   const pickButton = $<HTMLButtonElement>(root, '[data-pick]')
   const switchButton = $<HTMLButtonElement>(root, '[data-switch]')
 
-  const { stream } = options
+  const { stream, mix } = options
   video.srcObject = stream
   video.classList.toggle('is-mirrored', options.source === 'camera')
   titleInput.value = options.title
@@ -235,7 +238,8 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     clearInterval(refreshTimer)
     clearInterval(viewersTimer)
     whip.stop()
-    stream.getTracks().forEach((t) => t.stop())
+    stopTracks(stream)
+    mix?.close()
     window.removeEventListener('beforeunload', confirmLeave)
     window.removeEventListener('pagehide', leave)
   }
@@ -307,7 +311,11 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
 
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-toggle]')) {
     const kind = button.dataset.toggle as 'audio' | 'video'
-    const tracks = () => (kind === 'audio' ? stream.getAudioTracks() : stream.getVideoTracks())
+    const tracks = () => {
+      if (kind === 'video') return stream.getVideoTracks()
+      if (mix) return mix.mic ? [mix.mic] : []
+      return stream.getAudioTracks()
+    }
     if (!tracks().length) {
       button.hidden = true
       continue
@@ -322,15 +330,17 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     })
   }
 
-  const useVideo = async (next: MediaStreamTrack) => {
+  const useScreen = async (screen: MediaStream) => {
+    const [next] = screen.getVideoTracks()
     next.enabled = videoOn
     await whip.replaceVideo(next)
-    if (ended) return next.stop()
+    if (ended) return stopTracks(screen)
     for (const previous of stream.getVideoTracks()) {
       stream.removeTrack(previous)
       previous.stop()
     }
     stream.addTrack(next)
+    mix?.share(screen.getAudioTracks()[0])
     video.srcObject = stream
   }
 
@@ -338,21 +348,21 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   const shareStopped = () => {
     if (ended) return
     if (!live) return void end(t.screenShareStopped)
-    void useVideo(standbyTrack(video.videoWidth, video.videoHeight))
+    void useScreen(standbyScreen(video.videoWidth, video.videoHeight))
     setStatus(t.shareStoppedLive)
     pickButton.hidden = false
   }
 
   const pickWindow = async () => {
-    let next: MediaStreamTrack
+    let screen: MediaStream
     try {
-      next = await captureWindow()
+      screen = await captureWindow()
     } catch {
       return
     }
-    if (ended) return next.stop()
-    next.addEventListener('ended', shareStopped)
-    await useVideo(next)
+    if (ended) return stopTracks(screen)
+    screen.getVideoTracks()[0].addEventListener('ended', shareStopped)
+    await useScreen(screen)
     if (pickButton.hidden) return
     pickButton.hidden = true
     overlay.hidden = true
@@ -394,20 +404,28 @@ async function waitForPlaylist(url: string, timeoutMs: number, stopped: () => bo
   }
 }
 
-export async function captureWindow(): Promise<MediaStreamTrack> {
-  // A large screen at the capped bitrate would keep its size and lose its frame rate.
-  const screen = await navigator.mediaDevices.getDisplayMedia({
+function stopTracks(stream: MediaStream) {
+  stream.getTracks().forEach((t) => t.stop())
+}
+
+// The sound is up to the browser and to the person: there may be no audio track.
+export async function captureWindow(): Promise<MediaStream> {
+  const options: DisplayMediaStreamOptions & { systemAudio: string; windowAudio: string } = {
+    // A large screen at the capped bitrate would keep its size and lose its frame rate.
     video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { ideal: 30 } },
-    audio: false,
-  })
-  const [track] = screen.getVideoTracks()
-  track.contentHint = 'detail'
-  return track
+    // Voice processing would eat the music.
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    systemAudio: 'include',
+    windowAudio: 'window',
+  }
+  const screen = await navigator.mediaDevices.getDisplayMedia(options)
+  screen.getVideoTracks()[0].contentHint = 'detail'
+  return screen
 }
 
 // Same size as the last frame, so that HLS players need not reinitialize. A hidden tab
 // runs timers about once a second, which is enough for a still image.
-function standbyTrack(width: number, height: number): MediaStreamTrack {
+function standbyScreen(width: number, height: number): MediaStream {
   const canvas = document.createElement('canvas')
   canvas.width = width || 1280
   canvas.height = height || 720
@@ -423,9 +441,10 @@ function standbyTrack(width: number, height: number): MediaStreamTrack {
     context.fillText(t.backSoon, canvas.width / 2, canvas.height / 2, canvas.width * 0.9)
   }
   paint()
-  const [track] = canvas.captureStream(1).getVideoTracks()
+  const screen = canvas.captureStream(1)
+  const [track] = screen.getVideoTracks()
   const timer = setInterval(() => (track.readyState === 'live' ? paint() : clearInterval(timer)), 1000)
-  return track
+  return screen
 }
 
 const THUMBNAIL_WIDTH = 640

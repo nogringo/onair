@@ -8,7 +8,7 @@ const fr = {
   sourceCamera: 'ma caméra',
   sourceScreen: 'mon écran',
   allowCamera: 'Autorise la caméra et le micro.',
-  pickScreen: "Choisis l'écran ou la fenêtre à diffuser.",
+  pickScreen: "Choisis l'écran ou la fenêtre à diffuser, et partage aussi le son si le navigateur le propose.",
   identityOf: (name: string) => `Identité : ${name}. `,
   anonymousIdentity: 'Identité anonyme, gardée dans ce navigateur. ',
   // {list} becomes a link to the allowlist.
@@ -124,7 +124,7 @@ const en: typeof fr = {
   sourceCamera: 'my camera',
   sourceScreen: 'my screen',
   allowCamera: 'Allow the camera and the microphone.',
-  pickScreen: 'Pick the screen or window to stream.',
+  pickScreen: 'Pick the screen or window to stream, and share its sound too if the browser offers it.',
   identityOf: (name) => `Identity: ${name}. `,
   anonymousIdentity: 'Anonymous identity, kept in this browser. ',
   anonymousNotListed: 'Only keys on the {list} list can go live here. Press the lamp to log in with yours.',

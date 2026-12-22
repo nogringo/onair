@@ -3,6 +3,7 @@ import { t } from './i18n'
 import { onProfiles } from './nostr'
 import { chooseIdentity, showIdentity } from './login'
 import { signer } from './signer'
+import { SoundMix } from './sound'
 import { captureWindow, mountStudio, type StudioOptions } from './studio'
 import { $, LAMP_FACE, setRoom } from './ui'
 
@@ -103,7 +104,7 @@ export function mountHome(root: HTMLElement): () => void {
       }
 
       stopProfiles()
-      unmountView = mountStudio(target, { title: title || t.defaultTitle, stream: result, source }, (message) => {
+      unmountView = mountStudio(target, { title: title || t.defaultTitle, source, ...result }, (message) => {
         unmountView = renderHome(target, message)
       })
     })
@@ -135,23 +136,27 @@ function withListLink(text: string): (string | Node)[] {
   return [before, link, after]
 }
 
-// Returns the stream, an error to show, or nothing when the person cancelled.
-async function capture(source: StudioOptions['source']): Promise<MediaStream | string | undefined> {
+type Capture = Pick<StudioOptions, 'stream' | 'mix'>
+
+// Returns the capture, an error to show, or nothing when the person cancelled.
+async function capture(source: StudioOptions['source']): Promise<Capture | string | undefined> {
   if (!navigator.mediaDevices) return t.needsHttps
   try {
     if (source === 'camera') {
       const video = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }
-      return await navigator.mediaDevices
+      const stream = await navigator.mediaDevices
         .getUserMedia({ video, audio: { echoCancellation: true, noiseSuppression: true } })
         .catch((e) => {
           if ((e as DOMException).name !== 'NotFoundError') throw e
           return navigator.mediaDevices.getUserMedia({ video })
         })
+      return { stream }
     }
-    const screen = new MediaStream([await captureWindow()])
+    const screen = await captureWindow()
     const mic = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => undefined)
-    mic?.getAudioTracks().forEach((t) => screen.addTrack(t))
-    return screen
+    const mix = new SoundMix(mic?.getAudioTracks()[0])
+    mix.share(screen.getAudioTracks()[0])
+    return { stream: new MediaStream([...screen.getVideoTracks(), mix.track]), mix }
   } catch (e) {
     const name = (e as DOMException).name
     if (source === 'screen' && name === 'NotAllowedError') return undefined
