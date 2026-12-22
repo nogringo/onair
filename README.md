@@ -19,6 +19,7 @@ browser --WHIP + NIP-98 token--> Caddy --> MediaMTX --HLS--> viewers (this site,
 - Allowlist: the auth service reads the `pubkeys.txt` of [nostr-allowlist](https://github.com/nogringo/nostr-allowlist), keys reviewed one by one, then reads it again every 10 minutes, and keeps the last list it could read. Until a first read works, it refuses every publish and tries again every minute. Before asking for the camera, the site asks `GET /allowed/<pubkey>` and, for a key that is not on the list, keeps the lamp off and says why.
 - Video leaves the browser as H.264 (forced in the SDP offer, since HLS has no VP8) and audio as Opus. MediaMTX remuxes them, without transcoding, into Low-Latency HLS: viewers are about one second behind.
 - The kind 30311 event is published once the HLS playlist answers, then again every 10 minutes (NIP-53 lets clients treat a live with no update for an hour as ended), on each title change, and with `status` `ended` when the live stops. Closing the tab sends the ended event on a best effort basis: a local key signs it on the spot, and for an extension or a remote signer, which cannot answer while the tab closes, the page keeps one signed ahead, renewed with each update.
+- Thumbnail: when the live starts and with each 10 minute update, the page sends a 640 pixel wide JPEG frame of its video to `PUT /thumbs/live/<pubkey>/<d>.jpg`, with a NIP-98 token for that URL, and puts its URL in the event's `image` tag, so that lists of lives show it. The auth service keeps the last frame of each live in memory, for a day and 200 lives at most.
 
 ## Layout
 
@@ -36,7 +37,7 @@ cd server/auth && npm install && npm start
 # MediaMTX, using the local auth service and the machine's own IPs
 MTX_AUTHHTTPADDRESS=http://127.0.0.1:8080/auth MTX_WEBRTCIPSFROMINTERFACES=yes mediamtx server/mediamtx.yml
 
-# The site, on port 5173 (Vite proxies /live to MediaMTX and /allowed to the auth service)
+# The site, on port 5173 (Vite proxies /live to MediaMTX, /allowed and /thumbs to the auth service)
 cd web && npm install && npm run dev
 ```
 
@@ -97,6 +98,7 @@ With a list of your own, also change `ALLOWLIST_PAGE` in `web/src/config.ts`: it
 - Only keys on the allowlist can stream. A key taken off the list keeps a live it already started, until that live ends.
 - Few phone browsers have a NIP-07 extension: on a phone, streaming goes through a NIP-46 signer app, or a pasted `nsec`.
 - Nothing is recorded: MediaMTX only relays the stream.
+- Thumbnails live in the auth service's memory: after it restarts, a live has none until its next update, up to 10 minutes later.
 - Audio stays Opus in the HLS output, since MediaMTX does not transcode. A player that cannot decode Opus in fMP4 would need a transcoded rendition.
 - The viewer count (`current_participants`) is not published.
 - The streamer must reach the server over WebRTC on port 8189. Viewers only need HTTPS.

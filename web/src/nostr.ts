@@ -26,6 +26,7 @@ export interface Live {
   title: string
   streaming?: string
   recording?: string
+  image?: string
   starts?: number
   ends?: number
   status: 'planned' | 'live' | 'ended'
@@ -43,6 +44,7 @@ export function liveTemplate(live: Omit<Live, 'createdAt'>): EventTemplate {
     ['alt', `Live: ${live.title}`],
   ]
   if (live.streaming) tags.push(['streaming', live.streaming])
+  if (live.image) tags.push(['image', live.image])
   if (live.starts) tags.push(['starts', String(live.starts)])
   if (live.ends) tags.push(['ends', String(live.ends)])
   return { kind: LIVE_KIND, created_at: now(), tags, content: '' }
@@ -59,6 +61,7 @@ export function parseLive(event: Event): Live {
     title: tag('title')?.[1] || t.untitled,
     streaming: tag('streaming')?.[1],
     recording: tag('recording')?.[1],
+    image: tag('image')?.[1],
     starts: number('starts'),
     ends: number('ends'),
     status,

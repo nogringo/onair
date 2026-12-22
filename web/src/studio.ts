@@ -70,6 +70,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   const path = `live/${me.pubkey}/${d}`
   const whip = new WhipPublisher(`${MEDIA_URL}/${path}/whip`)
   const playlist = `${MEDIA_URL}/${path}/index.m3u8`
+  const thumbnailUrl = `${MEDIA_URL}/thumbs/${path}.jpg`
 
   let live: Omit<Live, 'createdAt'> | undefined
   let ended = false
@@ -101,6 +102,23 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     await publish(current.relays, event)
   }
 
+  // The URL changes with each upload, so that clients fetch the new frame.
+  const sendThumbnail = async (): Promise<string | undefined> => {
+    if (!stream.getVideoTracks()[0]?.enabled) return undefined
+    try {
+      const image = await snapshot(video)
+      const authorization = await getToken(thumbnailUrl, 'PUT', (t) => me.sign(t), true)
+      const response = await fetch(thumbnailUrl, {
+        method: 'PUT',
+        headers: { Authorization: authorization, 'Content-Type': 'image/jpeg' },
+        body: image,
+      })
+      return response.ok ? `${thumbnailUrl}?v=${now()}` : undefined
+    } catch {
+      return undefined
+    }
+  }
+
   const setStatus = (text: string) => {
     overlay.hidden = false
     status.textContent = text
@@ -118,6 +136,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
       if (ended) return
       await whip.publish(stream, token)
       if (ended) return
+      const thumbnail = sendThumbnail()
 
       setStatus(t.preparingStream)
       await waitForPlaylist(playlist, 20000, () => ended)
@@ -125,7 +144,9 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
 
       setStatus(t.announcing)
       const relays = unique(RELAYS, me.kind === 'anonymous' ? [] : await writeRelays(me.pubkey))
-      live = { pubkey: me.pubkey, d, title: currentTitle(), streaming: playlist, starts: now(), status: 'live', relays }
+      const image = await thumbnail
+      if (ended) return
+      live = { pubkey: me.pubkey, d, title: currentTitle(), streaming: playlist, image, starts: now(), status: 'live', relays }
       try {
         await announce()
       } catch {
@@ -162,7 +183,10 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     const tick = () => (clock.textContent = formatClock(now() - startedAt))
     tick()
     clockTimer = window.setInterval(tick, 1000)
-    refreshTimer = window.setInterval(() => announce().catch(() => {}), REFRESH_EVERY_MS)
+    refreshTimer = window.setInterval(async () => {
+      const image = await sendThumbnail()
+      if (!ended) announce(image ? { image } : {}).catch(() => {})
+    }, REFRESH_EVERY_MS)
   }
 
   const currentTitle = () => titleInput.value.trim() || t.defaultTitle
@@ -284,4 +308,18 @@ async function waitForPlaylist(url: string, timeoutMs: number, stopped: () => bo
     } catch {}
     await new Promise((r) => setTimeout(r, 1000))
   }
+}
+
+const THUMBNAIL_WIDTH = 640
+
+async function snapshot(video: HTMLVideoElement): Promise<Blob> {
+  if (!video.videoWidth) throw new Error('No frame yet')
+  const width = Math.min(THUMBNAIL_WIDTH, video.videoWidth)
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = Math.round((width * video.videoHeight) / video.videoWidth)
+  canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height)
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('No JPEG'))), 'image/jpeg', 0.8),
+  )
 }
