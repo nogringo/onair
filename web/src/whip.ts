@@ -1,3 +1,5 @@
+import { SteadyVideo, type Size } from './steady'
+
 export type WhipFailure = 'refused' | 'unreachable' | 'no-h264' | 'no-connection'
 
 export class WhipError extends Error {
@@ -13,12 +15,19 @@ export class WhipPublisher {
   private readonly pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle' })
   private resource?: string
   private videoSender?: RTCRtpSender
+  private steady?: SteadyVideo
 
-  constructor(private readonly endpoint: string) {}
+  // `frame` is the size of the video for the whole live. Without it, the first picture gives it.
+  constructor(
+    private readonly endpoint: string,
+    private readonly frame?: Size,
+  ) {}
 
   async publish(stream: MediaStream, token: string): Promise<void> {
     for (const track of stream.getTracks()) {
-      const transceiver = this.pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] })
+      if (track.kind === 'video') this.steady = SteadyVideo.of(track, this.frame)
+      const sent = track.kind === 'video' ? (this.steady?.track ?? track) : track
+      const transceiver = this.pc.addTransceiver(sent, { direction: 'sendonly', streams: [stream] })
       if (track.kind !== 'video') continue
       // MediaMTX copies the video into HLS as is, and HLS has no VP8.
       preferH264(transceiver)
@@ -61,11 +70,13 @@ export class WhipPublisher {
   }
 
   async replaceVideo(track: MediaStreamTrack) {
-    await this.videoSender?.replaceTrack(track)
+    if (this.steady) this.steady.use(track)
+    else await this.videoSender?.replaceTrack(track)
   }
 
   stop(keepalive = false) {
     this.pc.close()
+    this.steady?.stop()
     if (this.resource) fetch(this.resource, { method: 'DELETE', keepalive }).catch(() => {})
     this.resource = undefined
   }

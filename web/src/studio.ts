@@ -17,6 +17,9 @@ export interface StudioOptions {
   source: 'camera' | 'screen'
 }
 
+// A large screen at the capped bitrate would keep its size and lose its frame rate.
+const SCREEN = { width: 1920, height: 1080 }
+
 class StudioError extends Error {}
 
 export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (notice?: string) => void): () => void {
@@ -79,7 +82,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   const me = signer()
   const d = crypto.randomUUID().replaceAll('-', '').slice(0, 16)
   const path = `live/${me.pubkey}/${d}`
-  const whip = new WhipPublisher(`${MEDIA_URL}/${path}/whip`)
+  const whip = new WhipPublisher(`${MEDIA_URL}/${path}/whip`, options.source === 'screen' ? SCREEN : undefined)
   const playlist = `${MEDIA_URL}/${path}/index.m3u8`
   const thumbnailUrl = `${MEDIA_URL}/thumbs/${path}.jpg`
   const endedUrl = `${MEDIA_URL}/ended/${path}`
@@ -411,8 +414,7 @@ function stopTracks(stream: MediaStream) {
 // The sound is up to the browser and to the person: there may be no audio track.
 export async function captureWindow(): Promise<MediaStream> {
   const options: DisplayMediaStreamOptions & { systemAudio: string; windowAudio: string } = {
-    // A large screen at the capped bitrate would keep its size and lose its frame rate.
-    video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { ideal: 30 } },
+    video: { width: { max: SCREEN.width }, height: { max: SCREEN.height }, frameRate: { ideal: 30 } },
     // Voice processing would eat the music.
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     systemAudio: 'include',
