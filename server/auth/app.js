@@ -1,4 +1,5 @@
 import { STREAM_PATH, authorize, isEnding, validToken } from './authorize.js'
+import { forApple, waitingPath } from './playlist.js'
 import { livePathOf, previewPage } from './preview.js'
 
 const MAX_JSON_BODY = 64 * 1024
@@ -7,16 +8,18 @@ const ALLOWED_PATH = /^\/allowed\/([0-9a-f]{64})$/
 const THUMBNAIL_PATH = /^\/thumbs\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})\.jpg$/
 const ENDING_PATH = /^\/ended\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})$/
 const VIEWERS_PATH = /^\/viewers\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})$/
+const PLAYLIST_PATH = /^\/live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64}\/\w+\.m3u8$/
 const SHARED_PATH = /^\/(naddr1[0-9a-z]+)$/
 // Called by MediaMTX's runOnUnavailable hook. Caddy does not route it: only the stack's network reaches it.
 const STOPPED_PATH = /^\/stopped\/(live\/[0-9a-f]{64}\/[A-Za-z0-9_-]{1,64})$/
 const CORS = { 'Access-Control-Allow-Origin': '*' }
 
 // `allowlist` needs `size` and `has(pubkey)`, `publish(event)` sends an event to the live's relays,
-// `viewers(path)` counts who watches a live, and MediaMTX's API is open to whoever gives `apiPassword`.
-export function createHandler({ allowlist, thumbnails, endings, publish, viewers, apiPassword }) {
+// `viewers(path)` counts who watches a live, `fetchPlaylist(path, headers)` asks MediaMTX for a playlist,
+// and MediaMTX's API is open to whoever gives `apiPassword`.
+export function createHandler({ allowlist, thumbnails, endings, publish, viewers, fetchPlaylist, apiPassword }) {
   return async (req, res) => {
-    const { pathname } = new URL(req.url ?? '/', 'http://localhost')
+    const { pathname, search } = new URL(req.url ?? '/', 'http://localhost')
 
     const asked = ALLOWED_PATH.exec(pathname)?.[1]
     if (asked && req.method === 'GET') {
@@ -35,6 +38,8 @@ export function createHandler({ allowlist, thumbnails, endings, publish, viewers
 
     const watched = VIEWERS_PATH.exec(pathname)?.[1]
     if (watched) return handleViewers(req, res, watched)
+
+    if (PLAYLIST_PATH.test(pathname)) return handlePlaylist(req, res, pathname + search)
 
     const shared = SHARED_PATH.exec(pathname)?.[1]
     if (shared) return handleShared(req, res, shared)
@@ -127,6 +132,31 @@ export function createHandler({ allowlist, thumbnails, endings, publish, viewers
         'X-Content-Type-Options': 'nosniff',
       })
       .end(req.method === 'HEAD' ? undefined : page)
+  }
+
+  // Caddy sends only Apple's player here: the others read MediaMTX's playlists as they are.
+  async function handlePlaylist(req, res, path) {
+    if (req.method !== 'GET') return res.writeHead(405, { ...CORS, Allow: 'GET' }).end()
+    let response, playlist
+    try {
+      response = await fetchPlaylist(path, req.headers)
+      playlist = forApple(await response.text())
+      const waiting = response.ok && waitingPath(path, playlist)
+      if (waiting) {
+        response = await fetchPlaylist(waiting, req.headers)
+        playlist = forApple(await response.text())
+      }
+    } catch (e) {
+      console.error(`could not read the playlist "${path}": ${e.message}`)
+      return res.writeHead(502, CORS).end()
+    }
+    const headers = { ...CORS }
+    for (const name of ['Content-Type', 'Cache-Control', 'Location']) {
+      if (response.headers.has(name)) headers[name] = response.headers.get(name)
+    }
+    const cookies = response.headers.getSetCookie()
+    if (cookies.length) headers['Set-Cookie'] = cookies
+    res.writeHead(response.status, headers).end(playlist)
   }
 
   async function handleViewers(req, res, path) {

@@ -13,6 +13,16 @@
 		reverse_proxy mediamtx:8889
 	}
 
+	# Apple's player, in Safari or in an app, sends this header with each request. It needs corrected playlists.
+	@apple {
+		method GET
+		path_regexp ^/live/.+\.m3u8$
+		header X-Playback-Session-Id *
+	}
+	handle @apple {
+		reverse_proxy auth:8080
+	}
+
 	handle /live/* {
 		reverse_proxy mediamtx:8888
 	}

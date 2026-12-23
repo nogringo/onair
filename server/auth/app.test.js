@@ -14,10 +14,18 @@ const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])
 
 const apiPassword = 'api-secret'
 
-async function start(t, { allowed = [pubkey], published = [], viewers = async () => 0 } = {}) {
+async function start(t, { allowed = [pubkey], published = [], viewers = async () => 0, fetchPlaylist } = {}) {
   const allowlist = { size: allowed.length, has: (key) => allowed.includes(key) }
   const publish = async (event) => published.push(event)
-  const handler = createHandler({ allowlist, thumbnails: new Latest(), endings: new Latest(), publish, viewers, apiPassword })
+  const handler = createHandler({
+    allowlist,
+    thumbnails: new Latest(),
+    endings: new Latest(),
+    publish,
+    viewers,
+    fetchPlaylist,
+    apiPassword,
+  })
   const server = createServer(handler)
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   t.after(() => server.close())
@@ -195,4 +203,56 @@ test('sends any other naddr on to the site, and nothing else', async (t) => {
   const head = await fetch(`${base}/${naddr}`, { method: 'HEAD' })
   assert.equal(head.status, 200)
   assert.equal(await head.text(), '')
+})
+
+test('corrects the playlists of a live for Apple, and passes redirects and cookies on', async (t) => {
+  const asked = []
+  const answers = [
+    new Response(null, { status: 302, headers: { Location: '/live/next', 'Set-Cookie': 'cookieCheck=1; Secure' } }),
+    new Response('#EXTM3U\n#EXT-X-STREAM-INF:CODECS="opus"\n', { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } }),
+    new Response('gone', { status: 404 }),
+  ]
+  const base = await start(t, {
+    fetchPlaylist: async (path) => {
+      asked.push(path)
+      return answers.shift()
+    },
+  })
+  const url = `${base}/live/${pubkey}/abc123/index.m3u8?session=1`
+
+  const redirect = await fetch(url, { redirect: 'manual' })
+  assert.equal(redirect.status, 302)
+  assert.equal(redirect.headers.get('location'), '/live/next')
+  assert.deepEqual(redirect.headers.getSetCookie(), ['cookieCheck=1; Secure'])
+
+  const playlist = await fetch(url)
+  assert.equal(playlist.headers.get('content-type'), 'application/vnd.apple.mpegurl')
+  assert.match(await playlist.text(), /CODECS="Opus"/)
+
+  assert.equal((await fetch(url)).status, 404)
+  assert.equal((await fetch(url, { method: 'POST' })).status, 405)
+  assert.equal((await fetch(`${base}/live/${pubkey}/abc123/seg1.mp4`)).status, 404)
+  assert.deepEqual(asked, Array(3).fill(`/live/${pubkey}/abc123/index.m3u8?session=1`))
+})
+
+test('waits for a segment that Apple can play when a live just started', async (t) => {
+  const asked = []
+  const segment = (number) => `#EXTINF:2.00000,\nab_video1_seg${number}.mp4\n`
+  const start7 = `#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:7\n${segment(7)}`
+  const base = await start(t, {
+    fetchPlaylist: async (path) => {
+      asked.push(path)
+      return new Response(path.includes('_HLS_msn=9') ? start7 + segment(8) : start7)
+    },
+  })
+  const path = `/live/${pubkey}/abc123/video1_stream.m3u8`
+  const response = await fetch(`${base}${path}?session=1`)
+  assert.equal(await response.text(), `#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:8\n${segment(8)}`)
+  assert.deepEqual(asked, [`${path}?session=1`, `${path}?session=1&_HLS_msn=9`])
+})
+
+test('answers 502 when MediaMTX does not give the playlist', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  const base = await start(t, { fetchPlaylist: async () => Promise.reject(new Error('down')) })
+  assert.equal((await fetch(`${base}/live/${pubkey}/abc123/index.m3u8`)).status, 502)
 })

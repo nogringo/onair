@@ -22,6 +22,7 @@ services:
       ALLOWLIST: ${ALLOWLIST:-}
       EXTRA_KEYS: ${EXTRA_KEYS:-}
       MEDIAMTX_API: http://mediamtx:9997
+      MEDIAMTX_HLS: http://mediamtx:8888
 
   # Caddy, with the site built into its image.
   caddy:
