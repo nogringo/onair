@@ -486,6 +486,10 @@ button.lamp:is(:hover, :focus-visible):not(:disabled, .is-on) .lamp-text {
   flex: none;
 }
 
+.login-waiting {
+  margin: 0;
+}
+
 .login-error {
   margin: 1.25rem 0 0;
   padding: 0.75rem 1rem;
@@ -855,6 +859,11 @@ input.bar-title:focus-visible {
   margin: 0;
   font-size: 0.875rem;
   color: var(--host);
+}
+
+.chat-waiting {
+  margin: 0;
+  font-size: 0.875rem;
 }
 
 .chat-identity {

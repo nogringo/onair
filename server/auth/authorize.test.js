@@ -52,8 +52,17 @@ test('refuses a token made for another stream', () => {
   assert.equal(authorize(publish({ token: token({ url: `https://media.example/live/${pubkey}/other/whip` }) }), everyone), false)
 })
 
+test('accepts a token the person took minutes to approve', () => {
+  assert.equal(authorize(publish({ token: token({ createdAt: now - 9 * 60 }) }), everyone), true)
+})
+
 test('refuses an expired token', () => {
-  assert.equal(authorize(publish({ token: token({ createdAt: now - 600 }) }), everyone), false)
+  assert.equal(authorize(publish({ token: token({ createdAt: now - 11 * 60 }) }), everyone), false)
+})
+
+test('refuses a token from the future, past a small clock difference', () => {
+  assert.equal(authorize(publish({ token: token({ createdAt: now + 50 }) }), everyone), true)
+  assert.equal(authorize(publish({ token: token({ createdAt: now + 90 }) }), everyone), false)
 })
 
 test('refuses a token with the wrong kind or method', () => {

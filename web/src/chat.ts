@@ -3,7 +3,7 @@ import { lang, t } from './i18n'
 import { showIdentity } from './login'
 import { CHAT_KIND, chatTemplate, displayName, onProfiles, pool, publish } from './nostr'
 import { signer } from './signer'
-import { $ } from './ui'
+import { $, showWaiting } from './ui'
 import { ZAP_KIND, parseZap, zapIssuer } from './zaps'
 
 interface ChatOptions {
@@ -25,6 +25,7 @@ export function mountChat(container: HTMLElement, { address, relays, host, empty
       <input id="chat-input" name="message" autocomplete="off" maxlength="500" placeholder="${t.writeMessage}" required>
       <button type="submit" class="button">${t.send}</button>
     </form>
+    <p class="chat-waiting" role="status" hidden></p>
     <p class="chat-error" role="alert" hidden></p>
     <p class="chat-identity" hidden></p>`
 
@@ -33,6 +34,7 @@ export function mountChat(container: HTMLElement, { address, relays, host, empty
   const form = $<HTMLFormElement>(container, '.chat-form')
   const input = $<HTMLInputElement>(container, '#chat-input')
   const send = $<HTMLButtonElement>(container, 'button[type=submit]')
+  const waiting = $(container, '.chat-waiting')
   const error = $(container, '.chat-error')
   const identityLine = $(container, '.chat-identity')
   const seen = new Set<string>()
@@ -106,14 +108,21 @@ export function mountChat(container: HTMLElement, { address, relays, host, empty
     e.preventDefault()
     const content = input.value.trim()
     if (!content) return
-    send.disabled = true
+    send.disabled = input.readOnly = true
     error.hidden = true
+    const cancel = new AbortController()
     try {
       let event
       try {
-        event = await signer().sign(chatTemplate(address, content, relays[0]))
+        event = await signer().sign(chatTemplate(address, content, relays[0]), {
+          signal: cancel.signal,
+          onwaiting: () => showWaiting(waiting, () => cancel.abort()),
+        })
       } catch {
+        if (cancel.signal.aborted) return
         throw new Error(t.messageNotSigned)
+      } finally {
+        waiting.hidden = true
       }
       try {
         await publish(relays, event)
@@ -126,7 +135,7 @@ export function mountChat(container: HTMLElement, { address, relays, host, empty
       error.textContent = (e as Error).message
       error.hidden = false
     } finally {
-      send.disabled = false
+      send.disabled = input.readOnly = false
       input.focus()
     }
   })

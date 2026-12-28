@@ -14,10 +14,17 @@ declare global {
 
 export type SignerKind = 'anonymous' | 'extension' | 'bunker' | 'key'
 
+export interface RequestOptions {
+  // Gives up on the answer: nothing else puts a limit on the wait.
+  signal?: AbortSignal
+  // Runs when a remote signer does not answer by itself, so it must be asking the person.
+  onwaiting?: () => void
+}
+
 export interface Signer {
   pubkey: string
   kind: SignerKind
-  sign(template: EventTemplate): Promise<VerifiedEvent>
+  sign(template: EventTemplate, options?: RequestOptions): Promise<VerifiedEvent>
 }
 
 type Account =
@@ -38,6 +45,10 @@ const LEGACY_BUNKER = 'onair:bunker'
 
 // NIP-98 for the WHIP request, the live event, the chat.
 const PERMS = [27235, LIVE_KIND, CHAT_KIND].map((kind) => `sign_event:${kind}`)
+
+// nostr-tools gives up after 30 seconds, when the person may still be reading the request.
+const NO_LIMIT = { timeout: 0, authTimeout: 0 }
+const ANSWERS_BY_ITSELF_MS = 1500
 
 let current: Signer | undefined
 let bunker: BunkerSigner | undefined
@@ -89,23 +100,28 @@ export function usePrivateKey(nsec: string): Signer {
 }
 
 // Takes a bunker:// URL or a NIP-05 address that publishes one.
-export async function useBunker(input: string, onauth: (url: string) => void): Promise<Signer> {
+export async function useBunker(input: string, onauth: (url: string) => void, options: RequestOptions = {}): Promise<Signer> {
   const pointer = await parseBunkerInput(input.trim())
   if (!pointer) throw new InvalidInput()
+  options.signal?.throwIfAborted()
   const clientKey = generateSecretKey()
-  const remote = BunkerSigner.fromBunker(clientKey, pointer, { pool, onauth: (url) => isWebPage(url) && onauth(url) })
+  const remote = BunkerSigner.fromBunker(clientKey, pointer, {
+    pool,
+    onauth: (url) => isWebPage(url) && onauth(url),
+    ...NO_LIMIT,
+  })
   try {
     // BunkerSigner.connect() cannot ask for permissions.
-    await remote.sendRequest('connect', [pointer.pubkey, pointer.secret ?? '', PERMS.join(',')])
+    await answer(remote.sendRequest('connect', [pointer.pubkey, pointer.secret ?? '', PERMS.join(',')]), options)
   } catch (e) {
     void remote.close()
     throw e
   }
-  return adopt(remote, clientKey)
+  return adopt(remote, clientKey, options)
 }
 
-// The signer app scans or opens `uri`; `signer` settles once it has connected, or fails when `abort` fires.
-export function nostrConnect(abort: AbortSignal): { uri: string; signer: Promise<Signer> } {
+// The signer app scans or opens `uri`; `signer` settles once it has connected and given its public key.
+export function nostrConnect(options: RequestOptions & { signal: AbortSignal }): { uri: string; signer: Promise<Signer> } {
   const clientKey = generateSecretKey()
   const uri = createNostrConnectURI({
     clientPubkey: getPublicKey(clientKey),
@@ -116,8 +132,8 @@ export function nostrConnect(abort: AbortSignal): { uri: string; signer: Promise
     url: location.origin,
     image: `${location.origin}/icon.png`,
   })
-  const connected = BunkerSigner.fromURI(clientKey, uri, { pool, onauth: openAuth }, abort)
-  return { uri, signer: connected.then((remote) => adopt(remote, clientKey)) }
+  const connected = BunkerSigner.fromURI(clientKey, uri, { pool, onauth: openAuth, ...NO_LIMIT }, options.signal)
+  return { uri, signer: connected.then((remote) => adopt(remote, clientKey, options)) }
 }
 
 export async function restoreSigner(): Promise<Signer> {
@@ -150,10 +166,10 @@ export async function extensionAvailable(waitMs = 800): Promise<boolean> {
   return Boolean(window.nostr)
 }
 
-async function adopt(remote: BunkerSigner, clientKey: Uint8Array): Promise<Signer> {
+async function adopt(remote: BunkerSigner, clientKey: Uint8Array, options: RequestOptions): Promise<Signer> {
   let pubkey: string
   try {
-    pubkey = await remote.getPublicKey()
+    pubkey = await answer(remote.getPublicKey(), options)
   } catch (e) {
     void remote.close()
     throw e
@@ -179,11 +195,33 @@ function open(account: Account, remote?: BunkerSigner): Signer {
     case 'key':
       return (current = keySigner(hexToBytes(account.secretKey), 'key'))
     case 'extension':
-      return (current = { pubkey, kind: 'extension', sign: async (template) => window.nostr!.signEvent(template) })
+      return (current = {
+        pubkey,
+        kind: 'extension',
+        sign: async (template, { signal } = {}) => answer(window.nostr!.signEvent(template), { signal }),
+      })
     case 'bunker': {
-      const signer = (bunker = remote ?? BunkerSigner.fromBunker(hexToBytes(account.clientKey), account.pointer, { pool, onauth: openAuth }))
-      return (current = { pubkey, kind: 'bunker', sign: (template) => signer.signEvent(template) })
+      const signer = (bunker =
+        remote ??
+        BunkerSigner.fromBunker(hexToBytes(account.clientKey), account.pointer, { pool, onauth: openAuth, ...NO_LIMIT }))
+      return (current = { pubkey, kind: 'bunker', sign: (template, options) => answer(signer.signEvent(template), options) })
     }
+  }
+}
+
+async function answer<T>(request: Promise<T>, { signal, onwaiting }: RequestOptions = {}): Promise<T> {
+  const timer = setTimeout(() => onwaiting?.(), ANSWERS_BY_ITSELF_MS)
+  let giveUp = () => {}
+  const aborted = new Promise<never>((_, reject) => {
+    giveUp = () => reject(signal?.reason)
+    if (signal?.aborted) giveUp()
+    signal?.addEventListener('abort', giveUp)
+  })
+  try {
+    return await Promise.race([aborted, request])
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', giveUp)
   }
 }
 

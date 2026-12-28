@@ -14,7 +14,7 @@ import {
   useLocalSigner,
   usePrivateKey,
 } from './signer'
-import { $, copyText } from './ui'
+import { $, copyText, showWaiting } from './ui'
 
 interface IdentityTexts {
   anonymous: string
@@ -138,7 +138,7 @@ function openAccounts(changed: () => void) {
   dialog.showModal()
 }
 
-// `changed` runs once another identity is in place, even if the dialog was closed meanwhile.
+// `changed` runs once another identity is in place. Closing the dialog gives up on a remote signer that has not answered.
 function openLogin(changed: () => void) {
   const dialog = document.createElement('dialog')
   dialog.className = 'login'
@@ -166,6 +166,7 @@ function openLogin(changed: () => void) {
           <button type="submit" class="button">${t.connect}</button>
         </div>
       </form>
+      <p class="login-waiting" role="status" hidden></p>
     </section>
     <section class="login-section" aria-labelledby="login-key">
       <h3 id="login-key">${t.privateKey}</h3>
@@ -186,9 +187,12 @@ function openLogin(changed: () => void) {
     error.hidden = !content.length
   }
 
+  const waiting = $(dialog, '.login-waiting')
   const abort = new AbortController()
+  let attempt = new AbortController()
   dialog.addEventListener('close', () => {
     abort.abort()
+    attempt.abort()
     dialog.remove()
   })
   $(dialog, '.login-close').addEventListener('click', () => dialog.close())
@@ -210,17 +214,18 @@ function openLogin(changed: () => void) {
     }
   })
 
-  const connect = nostrConnect(abort.signal)
+  const connect = nostrConnect({ signal: abort.signal, onwaiting: () => showWaiting(waiting, () => dialog.close()) })
   $(dialog, '.login-qr').innerHTML = renderSVG(connect.uri, { whiteColor: '#fff', blackColor: '#231f29', border: 2 })
   $<HTMLAnchorElement>(dialog, '[data-open]').href = connect.uri
   $<HTMLButtonElement>(dialog, '[data-copy]').addEventListener('click', (e) =>
     copyText(e.currentTarget as HTMLButtonElement, connect.uri),
   )
   connect.signer.then(done, () => {
+    waiting.hidden = true
     if (!abort.signal.aborted) showError(t.remoteUnreachable)
   })
 
-  const onSubmit = (form: HTMLFormElement, login: (value: string) => Promise<unknown>, failure: (e: unknown) => string) => {
+  const onSubmit = (form: HTMLFormElement, login: (value: string) => Promise<unknown>, failure: (e: unknown) => string | undefined) => {
     const input = $<HTMLInputElement>(form, 'input')
     const submit = $<HTMLButtonElement>(form, 'button')
     form.addEventListener('submit', async (e) => {
@@ -232,7 +237,8 @@ function openLogin(changed: () => void) {
         await login(input.value)
         done()
       } catch (e) {
-        if (dialog.open) showError(failure(e))
+        const message = failure(e)
+        if (dialog.open) showError(...(message ? [message] : []))
       } finally {
         submit.disabled = false
         submit.textContent = t.connect
@@ -240,10 +246,27 @@ function openLogin(changed: () => void) {
     })
   }
 
+  const cancelAttempt = () => {
+    attempt.abort()
+    $(dialog, '#bunker-input').focus()
+  }
   onSubmit(
     $(dialog, '[data-bunker]'),
-    (value) => useBunker(value, (url) => showError(t.authNeeded, ' ', authLink(url))),
-    (e) => (e instanceof InvalidInput ? t.bunkerInvalid : t.bunkerFailed),
+    async (value) => {
+      attempt = new AbortController()
+      try {
+        await useBunker(value, (url) => showError(t.authNeeded, ' ', authLink(url)), {
+          signal: attempt.signal,
+          onwaiting: () => showWaiting(waiting, cancelAttempt),
+        })
+      } finally {
+        waiting.hidden = true
+      }
+    },
+    (e) => {
+      if (attempt.signal.aborted) return undefined
+      return e instanceof InvalidInput ? t.bunkerInvalid : t.bunkerFailed
+    },
   )
   onSubmit(
     $(dialog, '[data-key]'),

@@ -4,7 +4,7 @@ import { mountChat } from './chat'
 import { t } from './i18n'
 import { COUNT_VIEWERS_EVERY_MS, MEDIA_URL, REFRESH_EVERY_MS, RELAYS } from './config'
 import { addressOf, increasingTimestamps, liveTemplate, liveUrl, naddrOf, now, publish, unique, writeRelays, type Live } from './nostr'
-import { signer } from './signer'
+import { signer, type Signer } from './signer'
 import type { SoundMix } from './sound'
 import { $, LAMP_FACE, copyText, formatClock, setRoom } from './ui'
 import { WhipError, WhipPublisher } from './whip'
@@ -19,6 +19,9 @@ export interface StudioOptions {
 
 // A large screen at the capped bitrate would keep its size and lose its frame rate.
 const SCREEN = { width: 1920, height: 1080 }
+
+// The updates of a live wait for its thumbnail, so an ignored request must not hold them back.
+const THUMBNAIL_APPROVAL_MS = 30_000
 
 class StudioError extends Error {}
 
@@ -89,6 +92,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   const viewersUrl = `${MEDIA_URL}/viewers/${path}`
 
   let live: Omit<Live, 'createdAt'> | undefined
+  let announced = false
   let ended = false
   let unmountChat = () => {}
   let clockTimer: number | undefined
@@ -100,17 +104,17 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   let parting: VerifiedEvent | undefined
 
   const nextCreatedAt = increasingTimestamps()
-  const signLive = (state: Omit<Live, 'createdAt'>) => {
+  const signLive = (state: Omit<Live, 'createdAt'>, sign = me.sign) => {
     const template = liveTemplate(state)
     template.created_at = nextCreatedAt(template.created_at)
-    return me.sign(template)
+    return sign(template)
   }
 
   // Signed ahead: a closing tab cannot wait for a remote signer, and the server publishes it if the page dies.
   const prepareEnd = (current: Omit<Live, 'createdAt'>) =>
     signLive({ ...current, status: 'ended', ends: now() })
       .then((signed) => {
-        if (parting && signed.created_at <= parting.created_at) return
+        if (ended || (parting && signed.created_at <= parting.created_at)) return
         parting = signed
         return fetch(endedUrl, {
           method: 'PUT',
@@ -120,20 +124,26 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
       })
       .catch(() => {})
 
-  const announce = async (update: Partial<Live> = {}) => {
+  const announce = async (update: Partial<Live> = {}, sign = me.sign) => {
     if (!live) return
     const current = (live = { ...live, ...update })
-    const event = await signLive(current)
-    if (current.status === 'live') void prepareEnd(current)
+    const event = await signLive(current, sign)
+    if (current.status === 'live') {
+      // Approved after the end: other apps would show the live as on again.
+      if (ended) return
+      announced = true
+      void prepareEnd(current)
+    }
     await publish(current.relays, event)
   }
 
   // The URL changes with each upload, so that clients fetch the new frame.
-  const sendThumbnail = async (): Promise<string | undefined> => {
+  const sendThumbnail = async (sign = me.sign): Promise<string | undefined> => {
     if (!stream.getVideoTracks()[0]?.enabled) return undefined
     try {
       const image = await snapshot(video)
-      const authorization = await getToken(thumbnailUrl, 'PUT', (t) => me.sign(t), true)
+      const signal = AbortSignal.timeout(THUMBNAIL_APPROVAL_MS)
+      const authorization = await getToken(thumbnailUrl, 'PUT', (template) => sign(template, { signal }), true)
       const response = await fetch(thumbnailUrl, {
         method: 'PUT',
         headers: { Authorization: authorization, 'Content-Type': 'image/jpeg' },
@@ -161,24 +171,45 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     if (viewers !== live.participants) announce({ participants: viewers }).catch(() => {})
   }
 
-  const setStatus = (text: string) => {
+  let step = ''
+  let approvals = 0
+  const showStatus = () => {
     overlay.hidden = false
-    status.textContent = text
+    status.textContent = approvals ? t.approveInSigner : step
+  }
+  const setStatus = (text: string) => {
+    step = text
+    showStatus()
+  }
+
+  // For what going live waits for: the status tells when it is up to the person.
+  const signToStart: Signer['sign'] = async (template, options) => {
+    let waiting = false
+    const onwaiting = () => {
+      waiting = true
+      approvals++
+      showStatus()
+    }
+    try {
+      return await me.sign(template, { ...options, onwaiting })
+    } catch {
+      throw new StudioError(t.signRefused)
+    } finally {
+      if (waiting) {
+        approvals--
+        showStatus()
+      }
+    }
   }
 
   const start = async () => {
     try {
       setStatus(t.connectingServer)
-      let token: string
-      try {
-        token = await getToken(`${MEDIA_URL}/${path}/whip`, 'POST', (t) => me.sign(t))
-      } catch {
-        throw new StudioError(t.signRefused)
-      }
+      const token = await getToken(`${MEDIA_URL}/${path}/whip`, 'POST', signToStart)
       if (ended) return
       await whip.publish(stream, token)
       if (ended) return
-      const thumbnail = sendThumbnail()
+      const thumbnail = sendThumbnail(signToStart)
 
       setStatus(t.preparingStream)
       await waitForPlaylist(playlist, 20000, () => ended)
@@ -190,10 +221,10 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
       if (ended) return
       live = { pubkey: me.pubkey, d, title: currentTitle(), streaming: playlist, image, starts: now(), status: 'live', relays }
       try {
-        await announce()
-      } catch {
+        await announce({}, signToStart)
+      } catch (e) {
         live = undefined
-        throw new StudioError(t.noRelayAccepted)
+        throw e instanceof StudioError ? e : new StudioError(t.noRelayAccepted)
       }
       if (ended) return
       onAir(live)
@@ -250,9 +281,8 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   const end = async (reason?: string) => {
     if (ended) return
     const duration = live ? now() - live.starts! : 0
-    const wasLive = Boolean(live)
     teardown()
-    if (!wasLive) {
+    if (!announced) {
       exit(reason)
       return
     }
@@ -262,20 +292,29 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     clock.textContent = formatClock(duration)
     controls.hidden = true
     setStatus(t.ending)
-    await announce({ status: 'ended', ends: now() }).catch(() => {})
-    showEnded(duration, reason)
+    const approve = detail(t.approveEnding)
+    approve.hidden = true
+    // A remote signer may take its time: the page moves on, and the event leaves once approved.
+    await new Promise<void>((resolve) => {
+      const onwaiting = () => {
+        approve.hidden = false
+        resolve()
+      }
+      announce({ status: 'ended', ends: now() }, (template) => me.sign(template, { onwaiting }))
+        .catch(() => {})
+        .finally(() => {
+          approve.hidden = true
+          resolve()
+        })
+    })
+    showEnded(duration, ...(reason ? [detail(reason)] : []), approve)
   }
 
-  const showEnded = (duration: number, reason?: string) => {
+  const showEnded = (duration: number, ...details: HTMLElement[]) => {
     overlay.hidden = false
     overlay.classList.add('is-ended')
     status.textContent = t.endedAfter(formatClock(duration))
-    if (reason) {
-      const detail = document.createElement('p')
-      detail.className = 'stage-detail'
-      detail.textContent = reason
-      overlay.append(detail)
-    }
+    overlay.append(...details)
     const again = document.createElement('button')
     again.type = 'button'
     again.className = 'button button--end'
@@ -350,7 +389,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
   // The live stays on air, so that one game can close and the next one take over.
   const shareStopped = () => {
     if (ended) return
-    if (!live) return void end(t.screenShareStopped)
+    if (!announced) return void end(t.screenShareStopped)
     void useScreen(standbyScreen(video.videoWidth, video.videoHeight))
     setStatus(t.shareStoppedLive)
     pickButton.hidden = false
@@ -395,6 +434,13 @@ export function mountStudio(root: HTMLElement, options: StudioOptions, exit: (no
     teardown()
     unmountChat()
   }
+}
+
+function detail(text: string): HTMLParagraphElement {
+  const line = document.createElement('p')
+  line.className = 'stage-detail'
+  line.textContent = text
+  return line
 }
 
 async function waitForPlaylist(url: string, timeoutMs: number, stopped: () => boolean) {

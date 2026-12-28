@@ -29,3 +29,14 @@ export async function copyText(button: HTMLButtonElement, text: string) {
   }
   setTimeout(() => (button.textContent = label), 2000)
 }
+
+// Tells the person to open their signer, with a way out, since nothing else ends the wait.
+export function showWaiting(line: HTMLElement, cancel: () => void) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'link'
+  button.textContent = t.cancel
+  button.addEventListener('click', cancel)
+  line.replaceChildren(t.approveInSigner, ' ', button)
+  line.hidden = false
+}
